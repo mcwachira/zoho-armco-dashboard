@@ -153,7 +153,7 @@ describe('read-only Vercel dashboard gateway', () => {
     expect(JSON.stringify(res.body())).not.toContain('incorrect')
   })
 
-  it('logs only invoice request snapshot shape on detail schema failure and keeps it out of the API response', async () => {
+  it('logs the unexpected snapshot field rule without exposing property names or values', async () => {
     const fiscalizationRequestId = Object.keys(mockInvoiceDetails)[0]!
     const payload = structuredClone(mockInvoiceDetails[fiscalizationRequestId]!)
     Object.assign(payload.request.snapshot, {
@@ -183,20 +183,20 @@ describe('read-only Vercel dashboard gateway', () => {
       const forwardedDashboardRequestId = fetch.mock.calls[0]![1]?.headers
       expect(diagnostic).toHaveBeenCalledTimes(1)
       expect(diagnostic.mock.calls[0]).toEqual([
-        'dashboard_invoice_request_snapshot_contract_diagnostic',
+        'dashboard_request_detail_contract_diagnostic',
         {
           dashboardRequestId: expect.any(String),
-          fiscalizationRequestId,
-          snapshotExists: true,
-          snapshotProperties: expect.objectContaining({
-            present: { type: 'boolean', isNull: false },
-            version: { type: 'number', isNull: false },
-            snapshotId: { type: 'string', isNull: false },
-            unexpectedProperty: { type: 'object', isNull: false },
-            nullableProperty: { type: 'null', isNull: true },
-          }),
+          correlationId: expect.any(String),
+          validator: 'dashboardInvoiceDetailSchema',
+          upstreamRoute: '/api/dashboard/invoices/{id}',
+          issues: [
+            { path: 'request.snapshot', expected: 'no additional properties', actual: 'object' },
+          ],
+          truncated: false,
         },
       ])
+      expect(JSON.stringify(diagnostic.mock.calls)).not.toContain('unexpectedProperty')
+      expect(JSON.stringify(diagnostic.mock.calls)).not.toContain('nullableProperty')
       expect(JSON.stringify(diagnostic.mock.calls)).not.toContain('private-customer')
       expect(JSON.stringify(diagnostic.mock.calls)).not.toContain('private-invoice')
       expect(JSON.stringify(res.body())).not.toContain('unexpectedProperty')

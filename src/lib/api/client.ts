@@ -136,15 +136,17 @@ async function dashboardJson<T>(
   const documentDetailPath =
     /^\/api\/dashboard\/documents\/invoices\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(path) ||
     /^\/api\/dashboard\/documents\/credit-notes\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(path)
-  const operationalLogsRead = path.startsWith('/api/dashboard?dashboardResource=logs&')
-  if (!operationalLogsRead && !path.startsWith('/api/dashboard/') && !deviceRead && !deviceCancel)
+  const operationalRead =
+    path.startsWith('/api/dashboard?dashboardResource=logs&') ||
+    path.startsWith('/api/dashboard?dashboardResource=operational-incidents&')
+  if (!operationalRead && !path.startsWith('/api/dashboard/') && !deviceRead && !deviceCancel)
     throw new ApiError('Only dashboard read routes are available.', undefined, 'configuration')
   if (
     !deviceRead &&
     !deviceCancel &&
     !writebackRequest &&
     !documentDetailPath &&
-    !operationalLogsRead &&
+    !operationalRead &&
     !/^\/api\/dashboard\/(overview|invoices|invoice|credit-notes|credit-note|services|device|capabilities|writebacks|manual-review|manual-review-case|reconciliation|events|operations|documents\/(?:invoices|invoice|credit-notes|credit-note)|requests|request|writeback|health|telemetry)(\?|$)/.test(
       path,
     )

@@ -390,37 +390,18 @@ export async function handleDashboardRequest(
     }
     const parsed = schema.safeParse(payload)
     if (!parsed.success) {
-      const isInvoiceRequestDetailFailure =
-        definition.requestDetail === 'invoice' && resource === 'invoice'
-      if (isInvoiceRequestDetailFailure) {
-        // TEMP incident diagnostic. Remove after the deployed snapshot contract is confirmed.
-        const root = payload !== null && typeof payload === 'object' ? payload : undefined
-        const requestValue = root && 'request' in root ? root.request : undefined
-        const request =
-          requestValue !== null && typeof requestValue === 'object'
-            ? (requestValue as Record<string, unknown>)
-            : undefined
-        const snapshotExists = Boolean(
-          request && Object.prototype.hasOwnProperty.call(request, 'snapshot'),
-        )
-        const snapshot = snapshotExists ? request?.['snapshot'] : undefined
-        const snapshotProperties =
-          snapshot !== null && typeof snapshot === 'object' && !Array.isArray(snapshot)
-            ? Object.fromEntries(
-                Object.entries(snapshot).map(([name, value]) => [
-                  name,
-                  {
-                    type: value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value,
-                    isNull: value === null,
-                  },
-                ]),
-              )
-            : {}
-        console.error('dashboard_invoice_request_snapshot_contract_diagnostic', {
+      const issues = validationDiagnostics(payload, parsed.error.issues)
+      if (definition.requestDetail) {
+        console.error('dashboard_request_detail_contract_diagnostic', {
           dashboardRequestId,
-          fiscalizationRequestId: documentId,
-          snapshotExists,
-          snapshotProperties,
+          correlationId: requestId,
+          validator:
+            definition.requestDetail === 'invoice'
+              ? 'dashboardInvoiceDetailSchema'
+              : 'dashboardCreditNoteDetailSchema',
+          upstreamRoute: dashboardGatewayNamespace + definition.path,
+          issues,
+          truncated: parsed.error.issues.length > issues.length,
         })
       }
       return reply(
@@ -428,9 +409,9 @@ export async function handleDashboardRequest(
         'UPSTREAM_CONTRACT_ERROR',
         'The middleware response did not match the dashboard contract.',
         undefined,
-        isInvoiceRequestDetailFailure || resource === 'logs'
+        definition.requestDetail || resource === 'logs' || resource === 'operational-incidents'
           ? undefined
-          : validationDiagnostics(payload, parsed.error.issues),
+          : issues,
       )
     }
     if (definition.requestDetail) {

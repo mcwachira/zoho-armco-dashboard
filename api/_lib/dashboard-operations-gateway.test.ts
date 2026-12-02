@@ -74,12 +74,33 @@ describe('read-only gateway contract boundary', () => {
       '/logs',
       '/manual-review',
       '/manual-review/{id}',
+      '/operational-incidents',
       '/operations',
       '/overview',
       '/reconciliation',
       '/services',
       '/writebacks',
     ])
+  })
+
+  it('reads fixed operational incident history with the existing server bearer and bounded pagination', async () => {
+    const path = '/api/dashboard/operational-incidents?page=1&pageSize=8'
+    const page = { page: 1, pageSize: 8, total: 0, items: [] }
+    const result = await invoke(path, page)
+    expect(result.status).toBe(200)
+    expect(result.body).toEqual(page)
+    const [url, options] = result.fetch.mock.calls[0]!
+    expect(url.toString()).toBe(`https://gateway.example.test${path}`)
+    expect(options.headers.Authorization).toBe(`Bearer ${token}`)
+    expect(JSON.stringify(options)).not.toContain('browser-cookie')
+
+    const oversized = await invoke('/api/dashboard/operational-incidents?pageSize=21', page)
+    expect(oversized.status).toBe(400)
+    expect(oversized.fetch).not.toHaveBeenCalled()
+
+    const mutation = await invoke(path, {}, 'POST')
+    expect(mutation.status).toBe(405)
+    expect(mutation.fetch).not.toHaveBeenCalled()
   })
 
   it('preserves the existing requests alias without adding a gateway route', async () => {
@@ -308,17 +329,6 @@ describe('read-only gateway contract boundary', () => {
     expect(mismatch.status).toBe(502)
     expect(mismatch.body).toMatchObject({ error: { code: 'UPSTREAM_CONTRACT_ERROR' } })
 
-    const malformed = await invoke(`/api/dashboard/invoice?id=${encodeURIComponent(id)}`, {
-      request: { ...payload.request, attemptCount: '1' },
-    })
-    expect(malformed.status).toBe(502)
-    expect(malformed.body).toMatchObject({
-      error: {
-        code: 'UPSTREAM_CONTRACT_ERROR',
-        validationIssues: [{ path: 'request.attemptCount', expected: 'number', actual: 'string' }],
-      },
-    })
-
     const missing = await invoke(
       `/api/dashboard/invoice?id=${encodeURIComponent(id)}`,
       { error: { code: 'NOT_FOUND', message: 'Fiscalization request was not found.' } },
@@ -328,6 +338,41 @@ describe('read-only gateway contract boundary', () => {
     expect(missing.status).toBe(404)
     expect(missing.fetch).toHaveBeenCalledOnce()
   })
+
+  it.each([
+    ['invoice', '/invoices/{id}', 'dashboardInvoiceDetailSchema', mockInvoiceDetails],
+    ['credit-note', '/credit-notes/{id}', 'dashboardCreditNoteDetailSchema', mockCreditNoteDetails],
+  ] as const)(
+    'rejects malformed %s detail and logs sanitized field diagnostics server-side',
+    async (resource, gatewayRoute, validator, fixtures) => {
+      const { request } = Object.values(fixtures)[0]!
+      const route = `/api/dashboard/${resource}?id=${encodeURIComponent(request.requestId)}`
+      const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      try {
+        const matched = await invoke(route, { request })
+        expect(matched.status).toBe(200)
+        expect(matched.body).toEqual({ request })
+        const malformed = await invoke(route, {
+          request: { ...request, attemptCount: 'not-a-persisted-count' },
+        })
+        expect(malformed.status).toBe(502)
+        expect(malformed.body).toMatchObject({ error: { code: 'UPSTREAM_CONTRACT_ERROR' } })
+        expect(JSON.stringify(malformed.body)).not.toContain('validationIssues')
+        expect(diagnostic).toHaveBeenCalledWith(
+          'dashboard_request_detail_contract_diagnostic',
+          expect.objectContaining({
+            correlationId: malformed.headers['x-request-id'],
+            validator,
+            upstreamRoute: `/api/dashboard${gatewayRoute}`,
+            issues: [{ path: 'request.attemptCount', expected: 'number', actual: 'string' }],
+          }),
+        )
+        expect(JSON.stringify(diagnostic.mock.calls)).not.toContain('not-a-persisted-count')
+      } finally {
+        diagnostic.mockRestore()
+      }
+    },
+  )
 
   it('keeps the unconfirmed request alias gated', async () => {
     const payload = Object.values(mockInvoiceDetails)[0]!

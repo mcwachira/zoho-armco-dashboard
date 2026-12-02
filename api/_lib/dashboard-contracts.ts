@@ -1,5 +1,9 @@
 import { z } from 'zod'
 import {
+  operationalIncidentQuery,
+  operationalIncidentsPage,
+} from '../../src/features/api/notification-contracts.js'
+import {
   dashboardLogsPageSchema,
   dashboardLogsQuerySchema,
 } from '../../src/features/api/log-contracts.js'
@@ -42,6 +46,7 @@ export type DashboardGatewayPath =
   | '/reconciliation'
   | '/events'
   | '/logs'
+  | '/operational-incidents'
   | '/operations'
   | '/documents/invoices'
   | '/documents/credit-notes'
@@ -201,6 +206,11 @@ export const dashboardReadRoutes: Record<string, DashboardReadRoute> = {
   reconciliation: {
     path: '/reconciliation',
     query: listQuery,
+  },
+  'operational-incidents': {
+    path: '/operational-incidents',
+    query: operationalIncidentQuery,
+    response: operationalIncidentsPage,
   },
   logs: {
     path: '/logs',
