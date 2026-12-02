@@ -1,0 +1,60 @@
+.incident-history {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--border);
+  max-height: min(19rem, 45dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.incident-history-header,
+.incident-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.incident-history-header {
+  justify-content: space-between;
+}
+.incident-history h3,
+.incident-history strong {
+  font-weight: 650;
+}
+.incident-record {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.5rem;
+}
+.incident-record summary {
+  cursor: pointer;
+}
+.incident-record summary strong {
+  display: inline;
+}
+.incident-record summary span,
+.incident-record summary time {
+  display: block;
+  color: var(--muted);
+}
+.incident-record dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: 0.25rem 0.5rem;
+  margin-block: 0.5rem;
+}
+.incident-record dt {
+  color: var(--muted);
+}
+.incident-actions a:not(.button) {
+  color: var(--blue);
+  text-decoration: underline;
+}
+.notification-popover:has(.incident-history) {
+  max-height: calc(100dvh - 6rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+}

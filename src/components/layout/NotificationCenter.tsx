@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { useDemoData } from '@/mocks/demo-data-context'
 import type { Alert } from '@/types/domain'
 import { useDashboardManualReviewQuery } from '@/features/api/queries'
+import { OperationalIncidentHistory } from '@/features/api/OperationalIncidentHistory'
 import './global-ux.css'
 
 export interface NotificationCenterProps {
@@ -188,13 +189,14 @@ export function NotificationCenter({
             ) : (
               <div className="notification-empty" role="status">
                 <CheckCheck size={20} />
-                <strong>No active notifications</strong>
-                <span>
-                  {isDemo
-                    ? 'New operational alerts will appear here.'
-                    : 'No unresolved manual-review cases. The system event feed is not exposed by the current API.'}
-                </span>
+                <strong>
+                  {isDemo ? 'No active notifications' : 'No open manual-review cases'}
+                </strong>
+                {isDemo && <span>New operational alerts will appear here.</span>}
               </div>
+            )}
+            {!isDemo && allowApiRead && (
+              <OperationalIncidentHistory onNavigate={() => setOpen(false)} />
             )}
             <footer className="notification-footer">
               <button type="button" onClick={markAllRead} disabled={!unreadCount}>
