@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
@@ -61,6 +61,16 @@ import { ZohoBooksLink } from './ZohoBooksLink'
 import { ManualReconciliation } from './ManualReconciliation'
 import { WritebackRecovery } from './WritebackRecovery'
 import { OverviewDateFilters, useOverviewDateRange } from './OverviewDateFilters'
+import { documentDate } from './document-provisional'
+import { receiptStateLabel } from './device-contracts'
+import {
+  overviewDateLabel,
+  overviewMetrics,
+  overviewRequestTone,
+  recentOverviewPageSize,
+  recentOverviewRequests,
+} from './overview-metrics'
+import { useReceiptState } from './useReceiptState'
 import { documentLogsPath, operationalLogsId } from './log-navigation'
 import './api-operational-pages.css'
 
@@ -232,8 +242,13 @@ export function statusBadgeTone(
   return 'neutral'
 }
 
-function StatusBadge({ value }: { value: string | null | undefined }) {
-  const tone = statusBadgeTone(value)
+function StatusBadge({
+  value,
+  tone = statusBadgeTone(value),
+}: {
+  value: string | null | undefined
+  tone?: ReturnType<typeof statusBadgeTone>
+}) {
   return (
     <span className={`badge ${tone}`}>
       <i />
@@ -308,13 +323,6 @@ function Freshness({ value }: { value: Date | null | undefined }) {
   )
 }
 
-function count(values: Record<string, number>, matcher: RegExp) {
-  return Object.entries(values).reduce(
-    (sum, [key, value]) => sum + (matcher.test(key.toLowerCase()) ? value : 0),
-    0,
-  )
-}
-
 function formatDuration(seconds: number) {
   const days = Math.floor(seconds / 86_400)
   const hours = Math.floor((seconds % 86_400) / 3_600)
@@ -333,97 +341,72 @@ export function ApiOverview({
   const dateSelection = useOverviewDateRange(rollingRange)
   const queryRange = dateSelection.range
   const query = useDashboardOverviewQuery(queryRange, dateSelection.valid)
-  const manualReview = useDashboardManualReviewQuery({ page: 1, pageSize: 100 })
+  const manualReview = useDashboardManualReviewQuery({ page: 1, pageSize: 1 })
   const recentInvoices = useDashboardInvoiceListQuery(
-    { page: 1, pageSize: 25, ...queryRange },
+    { page: 1, pageSize: recentOverviewPageSize, ...queryRange },
     dateSelection.valid,
   )
   const recentCreditNotes = useDashboardCreditNoteListQuery(
-    { page: 1, pageSize: 25, ...queryRange },
+    { page: 1, pageSize: recentOverviewPageSize, ...queryRange },
     dateSelection.valid,
   )
   const health = useDashboardServiceHealthQuery()
+  const receipt = useReceiptState(false)
   const overview = dateSelection.valid ? query.data : undefined
   const available = overview?.availability === 'available' ? overview : null
-  const allRequests = available
-    ? available.metrics.invoices.totalRequests + available.metrics.creditNotes.totalRequests
-    : null
-  const confirmed = available
-    ? available.metrics.invoices.confirmedReceiptCount +
-      available.metrics.creditNotes.confirmedReceiptCount
-    : null
-  const failed = available
-    ? count(available.metrics.invoices.requestsByStatus, /^failed$/) +
-      count(available.metrics.creditNotes.requestsByState, /^failed$/)
-    : null
-  const uncertain = available
-    ? count(available.metrics.invoices.requestsByStatus, /^outcomeunknown$/) +
-      count(available.metrics.creditNotes.requestsByState, /^reconciliation_required$/)
-    : null
-  const writebackFailures = available
-    ? count(available.metrics.invoices.writebackByStatus, /failed|unknown/) +
-      count(available.metrics.creditNotes.writebackByStatus, /failed|unknown/)
-    : null
-  const pendingInProgress = available
-    ? count(available.metrics.invoices.requestsByStatus, /^(pending|inprogress)$/i) +
-      count(
-        available.metrics.creditNotes.requestsByState,
-        /^(pending|validating|ready|in_progress|device_open_confirmed|items_registered|close_pending)$/i,
-      )
-    : null
-  const writebackSucceeded = available
-    ? count(available.metrics.invoices.writebackByStatus, /^succeeded$/i) +
-      count(available.metrics.creditNotes.writebackByStatus, /^succeeded$/i)
-    : 0
-  const writebackTerminal = available
-    ? count(available.metrics.invoices.writebackByStatus, /^(succeeded|failed|outcome_unknown)$/i) +
-      count(
-        available.metrics.creditNotes.writebackByStatus,
-        /^(succeeded|failed|outcome_unknown)$/i,
-      )
-    : 0
-  const writebackSuccessRate =
-    available && writebackTerminal > 0
-      ? Math.round((writebackSucceeded / writebackTerminal) * 100)
-      : null
-  const manualReviewCount = manualReview.data?.total ?? null
-  const manualReviewLabel = manualReviewCount === null ? 'Unavailable' : String(manualReviewCount)
-  const recentRequests = [
-    ...(recentInvoices.data?.items ?? []).map((item) => ({ ...item, kind: 'invoice' as const })),
-    ...(recentCreditNotes.data?.items ?? []).map((item) => ({
-      ...item,
-      kind: 'credit_note' as const,
-    })),
+  const metrics = available ? overviewMetrics(available) : null
+  const receiptRateDetail =
+    metrics?.receiptConfirmationRate != null
+      ? `${metrics.receiptConfirmationRate}% confirmed · ${metrics.confirmedReceipts} of ${metrics.requestTotal} requests in this range`
+      : metrics?.requestTotal === 0 && metrics.confirmedReceipts === 0
+        ? 'No fiscalization requests in this range'
+        : 'Receipt confirmation rate unavailable'
+  const manualReviewMetric = (
+    <Metric
+      label={localMockApiEnabled ? 'DEMO · MANUAL REVIEW' : 'INVOICE MANUAL-REVIEW CASES'}
+      value={manualReview.data?.total ?? (manualReview.isLoading ? 'Loading…' : 'Unavailable')}
+      foot={`All-time persisted invoice cases${manualReview.isError && manualReview.data ? ' · Stale' : ''}`}
+      icon={AlertTriangle}
+      links={[{ to: '/manual-review', label: 'Review cases' }]}
+    />
+  )
+  const {
+    rows: recentRequests,
+    inconsistent,
+    truncated,
+  } = recentOverviewRequests([recentInvoices.data, recentCreditNotes.data], queryRange)
+  const history = [
+    { label: 'Invoice', query: recentInvoices },
+    { label: 'Credit-note', query: recentCreditNotes },
   ]
-    .filter(() => dateSelection.valid)
-    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
-    .slice(0, 6)
-  const recentError = dateSelection.valid ? (recentInvoices.error ?? recentCreditNotes.error) : null
-  const recentLoading =
-    dateSelection.valid && (recentInvoices.isLoading || recentCreditNotes.isLoading)
-  const chartData = available
-    ? [
-        {
-          name: 'Invoices',
-          Confirmed: available.metrics.invoices.confirmedReceiptCount,
-          Other: Math.max(
-            0,
-            available.metrics.invoices.totalRequests -
-              available.metrics.invoices.confirmedReceiptCount,
-          ),
-        },
-        {
-          name: 'Credit notes',
-          Confirmed: available.metrics.creditNotes.confirmedReceiptCount,
-          Other: Math.max(
-            0,
-            available.metrics.creditNotes.totalRequests -
-              available.metrics.creditNotes.confirmedReceiptCount,
-          ),
-        },
-      ]
-    : []
+  const chartData =
+    available &&
+    metrics &&
+    metrics.confirmedInvoices !== null &&
+    metrics.confirmedCreditNotes !== null
+      ? [
+          {
+            name: 'Invoices',
+            Confirmed: metrics.confirmedInvoices,
+            Other: available.metrics.invoices.totalRequests - metrics.confirmedInvoices,
+          },
+          {
+            name: 'Credit notes',
+            Confirmed: metrics.confirmedCreditNotes,
+            Other: available.metrics.creditNotes.totalRequests - metrics.confirmedCreditNotes,
+          },
+        ]
+      : null
   const healthData = health.data
+  const receiptState = receipt.data
+  const receiptStatus = receipt.isLoading
+    ? 'Checking'
+    : receipt.isError || !receiptState
+      ? 'Unavailable'
+      : receiptStateLabel(receiptState)
+  const processUptime = healthData?.middlewareApi.processUptimeSeconds ?? 0
+  const uptimeLabel =
+    processUptime < 60 ? `${Math.floor(processUptime)}s` : formatDuration(processUptime)
   const healthPanel = (
     <Panel
       title="Current service diagnostics"
@@ -441,14 +424,14 @@ export function ApiOverview({
           <HealthRow
             label="Middleware API"
             value={healthData.middlewareApi.status}
-            detail={`Process uptime ${formatDuration(healthData.middlewareApi.processUptimeSeconds)} · checked ${new Date(healthData.checkedAt).toLocaleString()}`}
+            detail={`Process uptime ${uptimeLabel} · checked ${documentDate(healthData.checkedAt, true)}`}
           />
           <HealthRow
             label="Gateway"
             value={healthData.gateway.status}
             detail={
               healthData.gateway.lastSuccessfulCommunicationAt
-                ? `Last successful communication ${new Date(healthData.gateway.lastSuccessfulCommunicationAt).toLocaleString()}`
+                ? `Last successful communication ${documentDate(healthData.gateway.lastSuccessfulCommunicationAt, true)}`
                 : 'Last successful communication unavailable'
             }
           />
@@ -464,6 +447,92 @@ export function ApiOverview({
           <HealthRow label="Physical device" value={healthData.physicalDevice.status} />
         </div>
       )}
+      <div className="api-health-list">
+        <HealthRow
+          label="G03 current receipt"
+          value={receiptStatus}
+          detail={
+            receiptState
+              ? `${receipt.isError ? 'Previous observation' : 'Checked'} ${documentDate(receiptState.checkedAt, true)}`
+              : undefined
+          }
+        />
+      </div>
+      <p className="api-note">
+        <Link to="/device">G03 device diagnostics</Link>
+      </p>
+    </Panel>
+  )
+
+  const recentPanel = (
+    <Panel
+      title={localMockApiEnabled ? 'Recent demo requests' : 'Recent requests'}
+      subtitle="Up to six updates from the first 25 returned requests per type, filtered by request creation time."
+      className="api-recent-activity"
+    >
+      {history.map(({ label, query: source }) => (
+        <div key={label}>
+          {source.isLoading && (
+            <p className="api-note" role="status">
+              Loading {label.toLowerCase()} history…
+            </p>
+          )}
+          {source.isError && (
+            <Availability
+              kind={source.data ? 'unavailable' : 'error'}
+              title={source.data ? `${label} history is stale` : `${label} history unavailable`}
+              description={
+                source.error instanceof Error ? source.error.message : 'The dashboard read failed.'
+              }
+              action={() => void source.refetch()}
+            />
+          )}
+        </div>
+      ))}
+      {(inconsistent || truncated) && (
+        <p className="api-note" role="status">
+          {inconsistent
+            ? 'Some history rows are missing, duplicated or outside the selected range. Showing validated rows only.'
+            : 'Partial view. Additional requests exist beyond the loaded pages.'}
+        </p>
+      )}
+      {recentRequests.length > 0 ? (
+        <div className="api-recent-list">
+          {recentRequests.map((item) => (
+            <div className="api-recent-row" key={`${item.documentType}-${item.requestId}`}>
+              <span className="api-recent-type">
+                {item.documentType === 'invoice' ? 'Invoice' : 'Credit note'}
+              </span>
+              <span className="api-recent-document">
+                <strong>{item.documentNumber ?? item.requestId}</strong>
+                <small>{item.requestId}</small>
+                {item.lastError && (
+                  <small title={item.lastError.message}>{item.lastError.code}</small>
+                )}
+              </span>
+              <StatusBadge
+                value={item.fiscalizationStatus}
+                tone={overviewRequestTone(item.fiscalizationStatus)}
+              />
+              <time dateTime={item.updatedAt}>{documentDate(item.updatedAt, true)}</time>
+              <Link
+                to={`/requests?kind=${item.documentType}&id=${encodeURIComponent(item.requestId)}`}
+              >
+                View details
+              </Link>
+            </div>
+          ))}
+        </div>
+      ) : (
+        !inconsistent &&
+        history.every(({ query: source }) => source.isSuccess && !source.isFetching) && (
+          <Availability
+            kind="empty"
+            title="No recent requests in this range"
+            description="The selected time window has no invoice or credit-note request records."
+          />
+        )
+      )}
     </Panel>
   )
 
@@ -477,7 +546,14 @@ export function ApiOverview({
             ? 'Illustrative local fixture aggregates and sample dependency diagnostics.'
             : 'Aggregated persisted fiscalization data and current dependency diagnostics.'
         }
-        action={<Freshness value={dateSelection.valid ? query.lastUpdatedAt : null} />}
+        action={
+          overview && (
+            <span className="api-freshness">
+              {query.isError ? 'Stale aggregate' : 'Aggregate generated'}{' '}
+              {documentDate(overview.generatedAt, true)}
+            </span>
+          )
+        }
       />
       <OverviewDateFilters error={dateSelection.error} />
       <DataState
@@ -514,12 +590,14 @@ export function ApiOverview({
         />
       </div>
       <div className="api-source-note api-metric-links">
-        <Link to="/operations">Pending operations</Link>
+        <Link to="/operations">Persisted pending operations</Link>
         <Link to="/events">Derived operational events</Link>
         <Link to="/health">System health and telemetry</Link>
       </div>
       {!available && healthPanel}
-      {available && (
+      {!available && dateSelection.valid && recentPanel}
+      {!available && <div className="stat-grid api-stat-grid">{manualReviewMetric}</div>}
+      {available && metrics && (
         <>
           <div className="api-source-note">
             <ShieldCheck size={15} />{' '}
@@ -527,41 +605,52 @@ export function ApiOverview({
               ? 'Counts are derived from fictional local invoice and credit-note fixtures. Receipt confirmation states are illustrative only. '
               : 'Counts are grouped from persisted invoice and credit-note requests. Receipt success uses confirmed evidence only. '}
             <span>
-              {available.range.createdFrom.slice(0, 10)} – {available.range.createdTo.slice(0, 10)}
+              {overviewDateLabel(available.range.createdFrom)} –{' '}
+              {overviewDateLabel(available.range.createdTo)}
             </span>
           </div>
           <div className="stat-grid api-stat-grid">
             <Metric
               label="FISCALIZED INVOICES"
-              value={available.metrics.invoices.confirmedReceiptCount}
+              value={metrics.confirmedInvoices ?? 'Unavailable'}
               foot="Invoice requests with persisted confirmed receipt evidence"
               icon={FileCheck2}
               links={[{ to: '/requests?kind=invoice', label: 'Invoice receipt evidence' }]}
             />
             <Metric
               label="FISCALIZED CREDIT NOTES"
-              value={available.metrics.creditNotes.confirmedReceiptCount}
+              value={metrics.confirmedCreditNotes ?? 'Unavailable'}
               foot="Credit-note requests with persisted confirmed receipt evidence"
               icon={FileCheck2}
               links={[{ to: '/requests?kind=credit_note', label: 'Credit-note receipt evidence' }]}
             />
             <Metric
               label="FISCALIZATION REQUESTS"
-              value={allRequests ?? '—'}
-              foot="Invoice + credit-note requests"
+              value={metrics.requestTotal ?? 'Unavailable'}
+              foot={`${available.metrics.invoices.totalRequests} invoice · ${available.metrics.creditNotes.totalRequests} credit-note requests`}
               icon={FileCheck2}
               links={[{ to: '/requests', label: 'View document requests' }]}
             />
             <Metric
               label="CONFIRMED RECEIPTS"
-              value={confirmed ?? '—'}
-              foot="Persisted receipt evidence"
+              value={metrics.confirmedReceipts ?? 'Unavailable'}
+              foot={receiptRateDetail}
               icon={CheckCircle2}
               links={[{ to: '/requests', label: 'View receipt evidence' }]}
             />
             <Metric
+              label="COMPLETED EXECUTIONS"
+              value={metrics.completed ?? 'Unavailable'}
+              foot="Invoice Succeeded and credit-note COMPLETED request states"
+              icon={CheckCircle2}
+              links={[
+                { to: '/requests?kind=invoice&status=Succeeded', label: 'Invoices' },
+                { to: '/requests?kind=credit_note&status=COMPLETED', label: 'Credit notes' },
+              ]}
+            />
+            <Metric
               label="FAILED EXECUTIONS"
-              value={failed ?? '—'}
+              value={metrics.failed ?? 'Unavailable'}
               foot="Middleware-confirmed failed states"
               icon={AlertTriangle}
               links={[
@@ -571,8 +660,8 @@ export function ApiOverview({
             />
             <Metric
               label="UNCERTAIN OUTCOMES"
-              value={uncertain ?? '—'}
-              foot="Outcome unknown or reconciliation required; review before any issuance"
+              value={metrics.uncertain ?? 'Unavailable'}
+              foot="Invoice OutcomeUnknown and credit-note RECONCILIATION_REQUIRED"
               icon={ShieldAlert}
               links={[
                 { to: '/requests?kind=invoice&status=OutcomeUnknown', label: 'Invoices' },
@@ -583,19 +672,51 @@ export function ApiOverview({
               ]}
             />
             <Metric
-              label="WRITEBACK ISSUES"
-              value={writebackFailures ?? '—'}
+              label="RECONCILIATION REQUIRED"
+              value={`${metrics.reconciliationInvoices ?? 'Unavailable'} / ${metrics.reconciliationCreditNotes ?? 'Unavailable'}`}
+              foot="Invoice reconciliation status / credit-note request state"
+              icon={ShieldAlert}
+              links={[
+                {
+                  to: '/requests?kind=invoice&reconciliationStatus=reconciliation_required',
+                  label: 'Invoices',
+                },
+                {
+                  to: '/requests?kind=credit_note&status=RECONCILIATION_REQUIRED',
+                  label: 'Credit notes',
+                },
+              ]}
+            />
+            <Metric
+              label="INVOICE TRANSMISSION CONFIRMED"
+              value={metrics.confirmedTransmission ?? 'Unavailable'}
               foot={
-                localMockApiEnabled
-                  ? 'Demo fixture failures or unknown states'
-                  : 'Persisted failed or unknown'
+                metrics.pendingTransmission === null
+                  ? 'Transmission breakdown unavailable'
+                  : `${metrics.pendingTransmission} pending · ${metrics.unknownTransmission} unknown · Credit-note aggregates unavailable`
+              }
+              icon={FileCheck2}
+              links={[
+                {
+                  to: '/requests?kind=invoice&transmissionStatus=TRANSMISSION_CONFIRMED',
+                  label: 'View confirmed transmissions',
+                },
+              ]}
+            />
+            <Metric
+              label="WRITEBACK ISSUES"
+              value={metrics.writebackIssues ?? 'Unavailable'}
+              foot={
+                metrics.writebackIssues === null
+                  ? 'Writeback breakdown unavailable'
+                  : `${metrics.failedWritebacks} failed · ${metrics.unknownWritebacks} outcome unknown`
               }
               icon={RefreshCw}
               links={[{ to: '/writeback', label: 'View writeback operations' }]}
             />
             <Metric
               label={localMockApiEnabled ? 'DEMO · PENDING / IN PROGRESS' : 'PENDING / IN PROGRESS'}
-              value={pendingInProgress ?? '—'}
+              value={metrics.pending ?? 'Unavailable'}
               foot="Invoice and credit-note requests with pending or progress states"
               icon={Clock3}
               links={[
@@ -605,72 +726,24 @@ export function ApiOverview({
             />
             <Metric
               label={localMockApiEnabled ? 'DEMO · WRITEBACK SUCCESS' : 'WRITEBACK SUCCESS'}
-              value={writebackSuccessRate === null ? '—' : `${writebackSuccessRate}%`}
-              foot={`Terminal statuses: ${writebackSucceeded} succeeded / ${writebackTerminal} total (succeeded + failed + outcome unknown)`}
+              value={
+                metrics.writebackSuccessRate !== null
+                  ? `${metrics.writebackSuccessRate}%`
+                  : metrics.writebacksWithKnownResults === 0
+                    ? 'No known outcomes'
+                    : 'Unavailable'
+              }
+              foot={
+                metrics.writebacksWithKnownResults === null
+                  ? 'Writeback breakdown unavailable'
+                  : `${metrics.succeededWritebacks} succeeded / ${metrics.writebacksWithKnownResults} known outcomes · ${metrics.pendingWritebacks} pending or in progress`
+              }
               icon={CheckCircle2}
               links={[{ to: '/writeback', label: 'View writeback states' }]}
             />
-            <Metric
-              label={localMockApiEnabled ? 'DEMO · MANUAL REVIEW' : 'MANUAL REVIEW'}
-              value={manualReviewLabel}
-              foot="Persisted manual-review cases reported by middleware"
-              icon={AlertTriangle}
-              links={[{ to: '/manual-review', label: 'Review cases' }]}
-            />
+            {manualReviewMetric}
           </div>
-          <Panel
-            title={localMockApiEnabled ? 'Recent demo requests' : 'Recent requests'}
-            subtitle={
-              localMockApiEnabled
-                ? 'Latest local fixture records by updated time; not a live event feed'
-                : 'Most recently updated records among the first 25 requests per type; not a complete activity feed'
-            }
-            className="api-recent-activity"
-          >
-            <DataState
-              isLoading={recentLoading && recentRequests.length === 0}
-              isError={Boolean(recentError)}
-              hasData={recentRequests.length > 0}
-              error={recentError}
-              refetch={() => {
-                void recentInvoices.refetch()
-                void recentCreditNotes.refetch()
-              }}
-            />
-            {recentRequests.length > 0 ? (
-              <div className="api-recent-list">
-                {recentRequests.map((item) => (
-                  <div className="api-recent-row" key={`${item.kind}-${item.requestId}`}>
-                    <span className="api-recent-type">
-                      {item.kind === 'invoice' ? 'Invoice' : 'Credit note'}
-                    </span>
-                    <span className="api-recent-document">
-                      <strong>{item.documentNumber ?? item.requestId}</strong>
-                      <small>{item.requestId}</small>
-                    </span>
-                    <StatusBadge value={item.fiscalizationStatus} />
-                    <time dateTime={item.updatedAt}>
-                      {new Date(item.updatedAt).toLocaleString()}
-                    </time>
-                    <Link
-                      to={`/requests?kind=${item.kind}&id=${encodeURIComponent(item.requestId)}`}
-                    >
-                      View details
-                    </Link>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              !recentLoading &&
-              !recentError && (
-                <Availability
-                  kind="empty"
-                  title="No recent requests in this range"
-                  description="The selected time window has no invoice or credit-note request records."
-                />
-              )
-            )}
-          </Panel>
+          {recentPanel}
           <div className="api-dashboard-grid">
             <Panel
               title="Confirmed receipts by document type"
@@ -680,43 +753,64 @@ export function ApiOverview({
                   : 'Grouped from persisted requests in the selected range'
               }
             >
-              <div className="api-chart">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} margin={{ top: 8, right: 16, left: -18, bottom: 0 }}>
-                    <CartesianGrid stroke="#283039" vertical={false} />
-                    <XAxis dataKey="name" stroke="#89939d" tickLine={false} axisLine={false} />
-                    <YAxis
-                      allowDecimals={false}
-                      stroke="#89939d"
-                      tickLine={false}
-                      axisLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        background: '#161c22',
-                        border: '1px solid #303943',
-                        borderRadius: 6,
-                        color: '#e5e9ed',
-                      }}
-                    />
-                    <Bar dataKey="Confirmed" stackId="a" fill="#56c992" radius={[3, 3, 0, 0]} />
-                    <Bar dataKey="Other" stackId="a" fill="#39434e" radius={[3, 3, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              {!chartData && (
+                <Availability
+                  title="Receipt comparison unavailable"
+                  description="The returned receipt counts exceed their request totals."
+                />
+              )}
+              {chartData && (
+                <div className="api-chart">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chartData} margin={{ top: 8, right: 16, left: -18, bottom: 0 }}>
+                      <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
+                      <XAxis
+                        dataKey="name"
+                        stroke="var(--chart-tick)"
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        stroke="var(--chart-tick)"
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          background: 'var(--surface-2)',
+                          border: '1px solid var(--border)',
+                          borderRadius: 6,
+                          color: 'var(--text)',
+                        }}
+                      />
+                      <Bar
+                        dataKey="Confirmed"
+                        stackId="a"
+                        fill="var(--chart-confirmed)"
+                        radius={[3, 3, 0, 0]}
+                      />
+                      <Bar
+                        dataKey="Other"
+                        stackId="a"
+                        fill="var(--chart-other)"
+                        radius={[3, 3, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
               <div className="api-chart-legend">
                 <span>
                   <i className="is-confirmed" /> Confirmed receipt
                 </span>
                 <span>
-                  <i />{' '}
-                  {localMockApiEnabled ? 'Other demo fixture states' : 'Other persisted states'}
+                  <i /> Requests without confirmed receipt evidence
                 </span>
               </div>
               <p className="api-note">
-                {localMockApiEnabled
-                  ? 'Fixture time-series, transaction value, processing duration, queue depth, events, and complete manual-review totals are intentionally not simulated.'
-                  : 'Historical time-series, transaction value, processing duration, historical uptime, queue depth, event-count and total manual-review aggregates are unavailable. Derived event records have their own view.'}
+                Historical trends, transaction value, latency, uptime, queue depth, incident totals
+                and writeback recovery counts are unavailable in the selected-range aggregate.
               </p>
             </Panel>
             {healthPanel}
@@ -1184,14 +1278,20 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
                         >
                           {visibleColumns.document && (
                             <td>
-                              <Link
-                                className="document-number"
-                                to={`/${row.documentType === 'invoice' ? 'invoices' : 'credit-notes'}?${new URLSearchParams({ id: row.zohoDocumentId })}`}
-                                onClick={(event) => event.stopPropagation()}
-                                aria-label={`Open ${row.documentType === 'invoice' ? 'invoice' : 'credit note'} details for ${row.documentNumber ?? row.zohoDocumentId}`}
-                              >
-                                {row.documentNumber ?? 'Number unavailable'}
-                              </Link>
+                              <div className="books-document-actions">
+                                <Link
+                                  className="document-number"
+                                  to={`/${row.documentType === 'invoice' ? 'invoices' : 'credit-notes'}?${new URLSearchParams({ id: row.zohoDocumentId })}`}
+                                  onClick={(event) => event.stopPropagation()}
+                                  aria-label={`Open ${row.documentType === 'invoice' ? 'invoice' : 'credit note'} details for ${row.documentNumber ?? row.zohoDocumentId}`}
+                                >
+                                  {row.documentNumber ?? 'Number unavailable'}
+                                </Link>
+                                <ZohoBooksLink
+                                  kind={row.documentType}
+                                  zohoDocumentId={row.zohoDocumentId}
+                                />
+                              </div>
                               <small>
                                 {row.documentType.replace('_', ' ')} · {row.requestId}
                               </small>
@@ -1255,11 +1355,12 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
                               >
                                 Execution
                               </Link>
-                              <ZohoBooksLink
-                                kind={row.documentType}
-                                zohoDocumentId={row.zohoDocumentId}
-                                iconOnly
-                              />
+                              {!visibleColumns.document && (
+                                <ZohoBooksLink
+                                  kind={row.documentType}
+                                  zohoDocumentId={row.zohoDocumentId}
+                                />
+                              )}
                               <button
                                 className="icon-button"
                                 aria-label={`Open execution details for ${row.documentNumber ?? row.requestId}`}
@@ -1432,12 +1533,14 @@ export function RecordDrawer({
   )
   const query = selected.kind === 'invoice' ? invoice : credit
   const request = query.data?.request
+  const documentLabel = selected.kind === 'invoice' ? 'invoice' : 'credit note'
   const sourceDocument = useDashboardDocumentDetailQuery(
     selected.kind,
     request?.zohoDocumentId ?? '',
-    selected.kind === 'invoice' && Boolean(request),
+    Boolean(request?.zohoDocumentId),
   )
   const dialogRef = useRef<HTMLElement>(null)
+  const closeWithKeyboard = useEffectEvent(onClose)
   useEffect(() => {
     const dialog = dialogRef.current
     const previousFocus =
@@ -1445,14 +1548,14 @@ export function RecordDrawer({
     const focusable = () =>
       Array.from(
         dialog?.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])',
         ) ?? [],
       )
     focusable()[0]?.focus()
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        onClose()
+        closeWithKeyboard()
       }
       if (event.key === 'Tab') {
         const elements = focusable()
@@ -1471,7 +1574,7 @@ export function RecordDrawer({
       document.removeEventListener('keydown', onKey)
       if (previousFocus?.isConnected) previousFocus.focus()
     }
-  }, [onClose])
+  }, [selected.kind, selected.id])
   return (
     <motion.div
       className="drawer-backdrop"
@@ -1586,28 +1689,26 @@ export function RecordDrawer({
                   value={request.transmissionStatus ?? 'Unavailable'}
                 />
               </DetailSection>
-              {selected.kind === 'invoice' && (
-                <DetailSection title="Zoho Books source invoice">
-                  {sourceDocument.isLoading ? (
-                    <p role="status">Loading source invoice details from Zoho Books…</p>
-                  ) : sourceDocument.isError ? (
-                    <p role="alert">
-                      Source invoice details unavailable:{' '}
-                      {sourceDocument.error instanceof Error
-                        ? sourceDocument.error.message
-                        : 'The source document could not be retrieved.'}
-                    </p>
-                  ) : sourceDocument.data ? (
-                    <DocumentDetailView
-                      data={sourceDocument.data}
-                      kind="invoice"
-                      showBooksLink={false}
-                    />
-                  ) : (
-                    <p role="status">Source invoice details are not available.</p>
-                  )}
-                </DetailSection>
-              )}
+              <DetailSection title={`Zoho Books source ${documentLabel}`}>
+                {sourceDocument.isLoading ? (
+                  <p role="status">Loading source {documentLabel} details from Zoho Books…</p>
+                ) : sourceDocument.isError ? (
+                  <p role="alert">
+                    Source {documentLabel} details unavailable:{' '}
+                    {sourceDocument.error instanceof Error
+                      ? sourceDocument.error.message
+                      : 'The source document could not be retrieved.'}
+                  </p>
+                ) : sourceDocument.data ? (
+                  <DocumentDetailView
+                    data={sourceDocument.data}
+                    kind={selected.kind}
+                    showBooksLink={false}
+                  />
+                ) : (
+                  <p role="status">Source {documentLabel} details are not available.</p>
+                )}
+              </DetailSection>
               <ProcessingDiagnostics request={request} />
               {selected.kind === 'invoice' ? (
                 <InvoiceDetail request={request as NonNullable<typeof invoice.data>['request']} />

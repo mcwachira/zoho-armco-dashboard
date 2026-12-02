@@ -654,7 +654,7 @@ export function ApiWritebackOperations() {
                       <tr key={row.writebackId}>
                         <td>
                           {documentPath ? (
-                            <>
+                            <div className="books-document-actions">
                               <Link
                                 className="document-number"
                                 to={documentPath}
@@ -666,9 +666,8 @@ export function ApiWritebackOperations() {
                               <ZohoBooksLink
                                 kind={isCreditNote ? 'credit_note' : 'invoice'}
                                 zohoDocumentId={row.documentId}
-                                iconOnly
                               />
-                            </>
+                            </div>
                           ) : (
                             <strong>{row.documentId}</strong>
                           )}

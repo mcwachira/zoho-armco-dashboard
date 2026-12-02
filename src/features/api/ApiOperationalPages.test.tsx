@@ -45,6 +45,8 @@ const invoice = {
   correlationId: 'correlation-42',
 }
 
+const invoiceZohoId = '903000000000072368'
+
 describe('authenticated operational views', () => {
   it('opens a filtered credit-note deep link and keeps writeback independent of fiscalization', async () => {
     vi.stubEnv('DEV', false)
@@ -52,6 +54,7 @@ describe('authenticated operational views', () => {
     const { mockCreditNotes, mockCreditNoteDetails } = await import('./mock-api-fixtures')
     const note = {
       ...mockCreditNotes[0],
+      zohoDocumentId: '903000000000072369',
       fiscalizationStatus: 'FISCALIZED',
       writebackStatus: 'failed',
     }
@@ -111,6 +114,12 @@ describe('authenticated operational views', () => {
     expect(screen.getByLabelText('Fiscalization status')).toHaveValue('FISCALIZED')
     expect(screen.getByRole('columnheader', { name: 'ZOHO WRITEBACK' })).toBeInTheDocument()
     const row = screen.getByText(note.documentNumber!).closest('tr')!
+    const books = within(row).getByRole('link', { name: 'Open in Books' })
+    expect(books).toHaveTextContent('Open in Books')
+    expect(books).toHaveAttribute(
+      'href',
+      `https://books.zoho.com/app/941141787#/creditnotes/${note.zohoDocumentId}`,
+    )
     expect(within(row).getByText('FISCALIZED')).toBeInTheDocument()
     expect(within(row).getByText('failed')).toBeInTheDocument()
     expect(
@@ -174,11 +183,13 @@ describe('authenticated operational views', () => {
     const overview = mockOverview('2026-11-01T00:00:00.000Z', '2026-11-14T23:59:59.999Z')
     if (overview.availability !== 'available') throw new Error('Available fixture required')
     overview.metrics.invoices.requestsByStatus = { Failed: 2, OutcomeUnknown: 3, Pending: 4 }
+    overview.metrics.invoices.totalRequests = 9
     overview.metrics.creditNotes.requestsByState = {
       FAILED: 5,
       RECONCILIATION_REQUIRED: 7,
       WRITEBACK_PENDING: 11,
     }
+    overview.metrics.creditNotes.totalRequests = 23
     vi.stubGlobal(
       'fetch',
       vi.fn(async (path: string) =>
@@ -224,12 +235,12 @@ describe('authenticated operational views', () => {
     vi.stubEnv('VITE_AUTH_MODE', 'unconfigured')
     const fetchSpy = vi.fn(async (input: string | URL | Request) => {
       const url = new URL(String(input), 'https://dashboard.example.test')
-      if (url.pathname === '/api/dashboard/documents/invoices/zoho-42')
+      if (url.pathname === `/api/dashboard/documents/invoices/${invoiceZohoId}`)
         return jsonResponse({
           documentType: 'invoice',
-          zohoDocumentId: 'zoho-42',
+          zohoDocumentId: invoiceZohoId,
           document: {
-            invoice_id: 'zoho-42',
+            invoice_id: invoiceZohoId,
             invoice_number: 'INV-42',
             customer_name: 'Verified Customer',
             line_items: [],
@@ -249,7 +260,7 @@ describe('authenticated operational views', () => {
           page: 1,
           pageSize: 25,
           total: matches ? 1 : 0,
-          items: matches ? [invoice] : [],
+          items: matches ? [{ ...invoice, zohoDocumentId: invoiceZohoId }] : [],
         })
       }
       return new Response('', { status: 404 })
@@ -280,6 +291,19 @@ describe('authenticated operational views', () => {
     )
 
     expect(await screen.findByText('INV-42')).toBeInTheDocument()
+    const books = screen.getByRole('link', { name: 'Open in Books' })
+    expect(books).toHaveTextContent('Open in Books')
+    expect(books).toHaveAttribute(
+      'href',
+      `https://books.zoho.com/app/941141787#/invoices/${invoiceZohoId}`,
+    )
+    await user.click(screen.getByText('Columns'))
+    await user.click(screen.getByRole('checkbox', { name: 'Document' }))
+    expect(screen.getByRole('link', { name: 'Open in Books' })).toHaveAttribute(
+      'href',
+      `https://books.zoho.com/app/941141787#/invoices/${invoiceZohoId}`,
+    )
+    await user.click(screen.getByRole('checkbox', { name: 'Document' }))
     expect(screen.getAllByText('CU-42').length).toBeGreaterThan(0)
     expect(screen.getByRole('link', { name: 'Zoho writeback recovery' })).toHaveAttribute(
       'href',
@@ -301,7 +325,7 @@ describe('authenticated operational views', () => {
 
     expect(screen.getByRole('link', { name: 'Open invoice details for INV-42' })).toHaveAttribute(
       'href',
-      '/invoices?id=zoho-42',
+      `/invoices?id=${invoiceZohoId}`,
     )
     await user.click(within(screen.getByText('INV-42').closest('tr')!).getByText('Succeeded'))
     expect(await screen.findByRole('region', { name: 'Document information' })).toBeInTheDocument()
@@ -309,7 +333,7 @@ describe('authenticated operational views', () => {
     expect(screen.getAllByText('Verified Customer').length).toBeGreaterThan(0)
     expect(screen.getAllByText('CU-42').length).toBeGreaterThan(0)
     expect(fetchSpy).toHaveBeenCalledWith(
-      '/api/dashboard/documents/invoices/zoho-42',
+      `/api/dashboard/documents/invoices/${invoiceZohoId}`,
       expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
     )
 

@@ -4,6 +4,7 @@ import { apiMode } from '@/lib/api/client'
 import { useDashboardInvoiceListQuery, useDashboardCreditNoteListQuery } from './queries'
 import { RecordDrawer, statusBadgeTone } from './ApiOperationalPages'
 import { safeVerificationUrl } from './reconciliation-contracts'
+import { ZohoBooksLink } from './ZohoBooksLink'
 import {
   dashboardCreditNoteQueryParamsSchema,
   dashboardInvoiceQueryParamsSchema,
@@ -351,18 +352,21 @@ export function ApiRequests() {
                   <tr key={row.requestId}>
                     <td>
                       <button
-                        className="button secondary"
+                        className="button secondary request-history-id"
                         onClick={() => update({ id: row.requestId }, false)}
                       >
                         {row.requestId}
                       </button>
                     </td>
                     <td>
-                      <Link
-                        to={`${kind === 'invoice' ? '/invoices' : '/credit-notes'}?id=${encodeURIComponent(row.zohoDocumentId)}`}
-                      >
-                        {row.documentNumber ?? row.zohoDocumentId}
-                      </Link>
+                      <div className="books-document-actions">
+                        <Link
+                          to={`${kind === 'invoice' ? '/invoices' : '/credit-notes'}?id=${encodeURIComponent(row.zohoDocumentId)}`}
+                        >
+                          {row.documentNumber ?? row.zohoDocumentId}
+                        </Link>
+                        <ZohoBooksLink kind={kind} zohoDocumentId={row.zohoDocumentId} />
+                      </div>
                     </td>
                     <td>{row.customerName ?? 'Unavailable'}</td>
                     <td>

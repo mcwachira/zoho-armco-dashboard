@@ -4,7 +4,12 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mockOverview, mockManualReview, mockServiceHealth } from './mock-api-fixtures'
+import {
+  mockOverview,
+  mockManualReview,
+  mockServiceHealth,
+  mockInvoices,
+} from './mock-api-fixtures'
 import type { GlobalDateRange } from '@/types/dashboard'
 
 afterEach(() => {
@@ -26,26 +31,28 @@ async function mountOverview(
   overviewResponse: (url: URL) => Response | Promise<Response>,
   range: GlobalDateRange = '24h',
   route = '/overview',
+  overrides: Record<string, (url: URL) => Response | Promise<Response>> = {},
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false, refetchInterval: false } },
+  }),
 ) {
   vi.stubEnv('DEV', false)
   vi.stubEnv('VITE_DATA_MODE', 'api')
   const fetch = vi.fn(async (path: string) => {
     const url = new URL(path, 'https://dashboard.test')
+    const override = overrides[url.pathname]
+    if (override) return override(url)
     if (url.pathname === '/api/dashboard/overview') return overviewResponse(url)
     if (url.pathname === '/api/dashboard/services') return json(mockServiceHealth)
-    if (url.pathname === '/api/dashboard/manual-review') return json(mockManualReview)
+    if (url.pathname === '/api/dashboard/manual-review')
+      return json({ ...mockManualReview, pageSize: 1, items: mockManualReview.items.slice(0, 1) })
+    if (url.pathname === '/api/device/g03/current-receipt') return json(null, 503)
     return json({ page: 1, pageSize: 25, total: 0, items: [] })
   })
   vi.stubGlobal('fetch', fetch)
   const { ApiOverview } = await import('./ApiOperationalPages')
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({
-          defaultOptions: { queries: { retry: false, refetchInterval: false } },
-        })
-      }
-    >
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[route]}>
         <ApiOverview range={range} />
       </MemoryRouter>
@@ -207,5 +214,123 @@ describe('Overview date requests and existing response presentation', () => {
       await screen.findByText('Dashboard gateway returned HTTP 400.', {}, { timeout: 5000 }),
     ).toBeInTheDocument()
     expect(screen.queryByText('invalid upstream input')).not.toBeInTheDocument()
+  }, 15_000)
+
+  it('keeps validated zero counts distinct from unavailable register totals and no known writeback outcomes', async () => {
+    const fetch = await mountOverview(
+      (url) =>
+        json(
+          mockOverview(url.searchParams.get('createdFrom')!, url.searchParams.get('createdTo')!),
+        ),
+      '24h',
+      '/overview?createdFrom=2020-01-01&createdTo=2020-01-01',
+    )
+    const total = (await screen.findByText('FISCALIZATION REQUESTS')).closest('.stat-card')!
+    expect(within(total as HTMLElement).getByText('0')).toBeInTheDocument()
+    expect(
+      within(total as HTMLElement).getByText('0 invoice · 0 credit-note requests'),
+    ).toBeInTheDocument()
+    const register = screen.getByText('TOTAL ZOHO INVOICES').closest('.stat-card')!
+    expect(within(register as HTMLElement).getByText('Unavailable')).toBeInTheDocument()
+    expect(screen.getByText('No known outcomes')).toBeInTheDocument()
+    expect(screen.getByText('No fiscalization requests in this range')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/dashboard/manual-review?page=1&pageSize=1',
+      expect.objectContaining({ method: 'GET' }),
+    )
+  })
+
+  it('shows recent validated data from one history even if aggregate and other history are unavailable', async () => {
+    const invoice = {
+      ...mockInvoices[0],
+      createdAt: '2026-11-18T09:00:00Z',
+      updatedAt: '2026-11-18T10:00:00Z',
+    }
+    await mountOverview(
+      () =>
+        json({
+          availability: 'unavailable',
+          generatedAt: invoice.updatedAt,
+          reason: 'Aggregate database unavailable',
+        }),
+      '24h',
+      '/overview?createdFrom=2026-11-18&createdTo=2026-11-18',
+      {
+        '/api/dashboard/invoices': () =>
+          json({ page: 1, pageSize: 25, total: 1, items: [invoice] }),
+        '/api/dashboard/credit-notes': () => json(null, 503),
+      },
+    )
+    expect(await screen.findByText('Aggregate database unavailable')).toBeVisible()
+    expect(await screen.findByText(invoice.documentNumber!)).toBeVisible()
+    expect(
+      await screen.findByText('Credit-note history unavailable', {}, { timeout: 5000 }),
+    ).toBeVisible()
+    expect(screen.queryByText('No recent requests in this range')).not.toBeInTheDocument()
+    expect(screen.queryByText('FISCALIZATION REQUESTS')).not.toBeInTheDocument()
+    expect(screen.getByText('18 Nov 2026, 13:00 EAT')).toBeVisible()
+  }, 15_000)
+
+  it('marks retained aggregate and history values stale after a failed refresh', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const invoice = { ...mockInvoices[0], createdAt: '2026-11-18T09:00:00Z' }
+    let refreshed = false
+    await mountOverview(
+      (url) =>
+        refreshed
+          ? json(null, 503)
+          : json(
+              mockOverview(
+                url.searchParams.get('createdFrom')!,
+                url.searchParams.get('createdTo')!,
+              ),
+            ),
+      '24h',
+      '/overview?createdFrom=2026-11-18&createdTo=2026-11-18',
+      {
+        '/api/dashboard/invoices': () =>
+          refreshed ? json(null, 503) : json({ page: 1, pageSize: 25, total: 1, items: [invoice] }),
+      },
+      client,
+    )
+    expect(await screen.findByText(invoice.documentNumber!)).toBeVisible()
+    expect(await screen.findByText('FISCALIZATION REQUESTS')).toBeVisible()
+    refreshed = true
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['middleware'] })
+    })
+    expect(await screen.findByText(/Stale aggregate/, {}, { timeout: 5000 })).toBeVisible()
+    expect(await screen.findByText('Invoice history is stale')).toBeVisible()
+    expect(screen.getByText(invoice.documentNumber!)).toBeVisible()
+  }, 15_000)
+
+  it('shows current receipt observation independently of unavailable Gateway service diagnostics', async () => {
+    const receipt = {
+      state: 'OPEN',
+      salesNumber: null,
+      vatSubtotals: null,
+      checkedAt: '2026-11-18T11:00:00Z',
+      device: { connectivity: 'connected', httpStatus: 200, resultCode: 0 },
+      error: null,
+    }
+    await mountOverview(
+      (url) =>
+        json(
+          mockOverview(url.searchParams.get('createdFrom')!, url.searchParams.get('createdTo')!),
+        ),
+      '24h',
+      '/overview?createdFrom=2026-11-18&createdTo=2026-11-18',
+      {
+        '/api/dashboard/services': () => json(null, 503),
+        '/api/device/g03/current-receipt': () => json(receipt),
+      },
+    )
+    await waitFor(() => {
+      const row = screen.getByText('G03 current receipt').closest('.api-health-row') as HTMLElement
+      expect(within(row).getByText('OPEN')).toBeVisible()
+      expect(within(row).getByText('Checked 18 Nov 2026, 14:00 EAT')).toBeVisible()
+    })
+    expect(await screen.findByText('Data unavailable', {}, { timeout: 5000 })).toBeVisible()
+    expect(screen.queryByText('Physical device')).not.toBeInTheDocument()
   }, 15_000)
 })

@@ -435,12 +435,12 @@ export function ApiDocuments({
                         <tr key={`${rowId ?? 'missing'}-${index}`}>
                           <td>
                             {rowId ? (
-                              <>
+                              <div className="books-document-actions">
                                 <Link className="document-number" to={`${pluralPath}?${target}`}>
                                   {documentNumber(row, kind) || rowId}
                                 </Link>
-                                <ZohoBooksLink kind={kind} zohoDocumentId={rowId} iconOnly />
-                              </>
+                                <ZohoBooksLink kind={kind} zohoDocumentId={rowId} />
+                              </div>
                             ) : (
                               <span title="The source did not provide a supported document ID">
                                 {documentNumber(row, kind) || 'Unavailable'}

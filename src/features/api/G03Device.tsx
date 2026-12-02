@@ -1,35 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, RefreshCw, ShieldAlert } from 'lucide-react'
 import { useAuth } from '@/lib/auth/AuthProvider'
-import { apiMode, cancelCurrentReceipt, getCurrentReceiptState } from '@/lib/api/client'
+import { apiMode, cancelCurrentReceipt } from '@/lib/api/client'
 import {
   cancellationDescription,
   cancellationVerified,
   cancelReceiptSchema,
   g03ReceiptIntegration,
   receiptStateLabel,
-  receiptStateSchema,
   type CancelReceiptResult,
 } from './device-contracts'
 import { documentDate } from './document-provisional'
 import { ApiDevice } from './ApiOperationalPages'
+import { useReceiptState } from './useReceiptState'
 import './documents.css'
-
-function useReceiptState(polling = true) {
-  return useQuery({
-    queryKey: ['g03-receipt-state'],
-    queryFn: ({ signal }) => getCurrentReceiptState(receiptStateSchema, signal),
-    enabled: g03ReceiptIntegration.monitoringAvailable && apiMode === 'api',
-    refetchInterval: g03ReceiptIntegration.monitoringAvailable && polling ? 15_000 : false,
-    refetchIntervalInBackground: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retry: false,
-    staleTime: 0,
-  })
-}
 
 export function G03PreflightWarning() {
   const query = useReceiptState()

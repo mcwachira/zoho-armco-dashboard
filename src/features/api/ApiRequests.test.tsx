@@ -11,7 +11,7 @@ import {
   mockInvoiceDetails,
   mockCreditNoteDetails,
 } from './mock-api-fixtures'
-import { invoiceDocumentFixture } from './__fixtures__/document-fixtures'
+import { creditNoteDocumentFixture, invoiceDocumentFixture } from './__fixtures__/document-fixtures'
 
 vi.mock('@/lib/auth/AuthProvider', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
 
@@ -59,6 +59,16 @@ function requestFetch(total = 1) {
           : null,
       })
     }
+    const sourceCreditNoteId = path.match(/\/api\/dashboard\/documents\/credit-notes\/([^?]+)/)?.[1]
+    if (sourceCreditNoteId) {
+      const zohoDocumentId = decodeURIComponent(sourceCreditNoteId)
+      return json({
+        documentType: 'credit_note',
+        zohoDocumentId,
+        document: { ...creditNoteDocumentFixture, creditnote_id: zohoDocumentId },
+        fiscalizationRequest: null,
+      })
+    }
     const writebackRequestId = path.match(/\/writebacks\/(?:invoices|credit-notes)\/([^?]+)/)?.[1]
     if (writebackRequestId)
       return json({ status: 'failed', requestId: decodeURIComponent(writebackRequestId) })
@@ -81,6 +91,39 @@ function requestFetch(total = 1) {
 
 describe('documented fiscalization request history', () => {
   it.each(['invoice', 'credit_note'] as const)(
+    'shows a visible Books link on the %s request row when the source ID is present',
+    async (kind) => {
+      const source = kind === 'invoice' ? mockInvoices[0] : mockCreditNotes[0]
+      const zohoDocumentId = '903000000000072369'
+      const associated = { ...source, zohoDocumentId }
+      const unassociated = {
+        ...source,
+        requestId: '5a59a16c-00d2-499b-bca3-6f617a073777',
+        documentNumber: 'Missing source ID',
+      }
+      await mount(
+        vi.fn(async () =>
+          json({ page: 1, pageSize: 25, total: 2, items: [associated, unassociated] }),
+        ),
+        `/requests?kind=${kind}`,
+      )
+
+      const row = (await screen.findByText(source.documentNumber!)).closest('tr')!
+      const link = within(row).getByRole('link', { name: 'Open in Books' })
+      const module = kind === 'invoice' ? 'invoices' : 'creditnotes'
+      expect(link).toHaveTextContent('Open in Books')
+      expect(link).toHaveAttribute(
+        'href',
+        `https://books.zoho.com/app/941141787#/${module}/${zohoDocumentId}`,
+      )
+      expect(link).toHaveAttribute('target', '_blank')
+      const missingRow = screen.getByText(unassociated.documentNumber).closest('tr')!
+      expect(within(missingRow).queryByRole('link', { name: 'Open in Books' })).toBeNull()
+    },
+    10_000,
+  )
+
+  it.each(['invoice', 'credit_note'] as const)(
     'opens the original Zoho %s from its execution detail using its document association',
     async (kind) => {
       const source =
@@ -100,7 +143,7 @@ describe('documented fiscalization request history', () => {
       await mount(fetch, `/requests?kind=${kind}&id=${encodeURIComponent(request.requestId)}`)
 
       const drawer = await screen.findByRole('dialog')
-      const link = await within(drawer).findByRole('link', { name: 'Open in Zoho Books' })
+      const link = await within(drawer).findByRole('link', { name: 'Open in Books' })
       const module = kind === 'invoice' ? 'invoices' : 'creditnotes'
       expect(link).toHaveAttribute(
         'href',
@@ -341,6 +384,87 @@ describe('documented fiscalization request history', () => {
       ),
     ).toBe(true)
   })
+  it('reads the source credit note using its Zoho identity separately from its execution', async () => {
+    const fetch = requestFetch()
+    const { requestId, zohoDocumentId } = mockCreditNotes[1]
+    await mount(fetch, `/requests?kind=credit_note&id=${requestId}`)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      await within(dialog).findByRole('region', { name: 'Document information' }),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText('Zoho Books source credit note')).toBeInTheDocument()
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual(
+      expect.arrayContaining([
+        `/api/dashboard/credit-note?id=${requestId}`,
+        `/api/dashboard/documents/credit-notes/${zohoDocumentId}`,
+      ]),
+    )
+  })
+
+  it.each(['invoice', 'credit_note'] as const)(
+    'keeps %s execution evidence when the independent source-document read fails',
+    async (kind) => {
+      const isInvoice = kind === 'invoice'
+      const { requestId, zohoDocumentId } = isInvoice ? mockInvoices[0] : mockCreditNotes[1]
+      const sourcePath = `/api/dashboard/documents/${isInvoice ? 'invoices' : 'credit-notes'}/${zohoDocumentId}`
+      const fallback = requestFetch()
+      const fetch = vi.fn(async (path: string) =>
+        path === sourcePath
+          ? json(
+              { error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Fixture source failure' } },
+              503,
+            )
+          : fallback(path),
+      )
+      await mount(fetch, `/requests?kind=${kind}&id=${requestId}`)
+
+      const dialog = await screen.findByRole('dialog')
+      expect(await within(dialog).findByRole('alert', {}, { timeout: 4000 })).toHaveTextContent(
+        'details unavailable',
+      )
+      expect(within(dialog).getByText('Attempt history')).toBeInTheDocument()
+      expect(
+        within(dialog).getByText(isInvoice ? 'Request timeline' : 'Persisted request timeline'),
+      ).toBeInTheDocument()
+    },
+    10_000,
+  )
+
+  it('shows the BFF contract error and correlation ID without requesting a source document', async () => {
+    const { requestId } = mockInvoices[0]
+    const correlationId = 'fixture-upstream-correlation'
+    const fallback = requestFetch()
+    const fetch = vi.fn(async (path: string) =>
+      path === `/api/dashboard/invoice?id=${requestId}`
+        ? json(
+            {
+              error: {
+                code: 'UPSTREAM_CONTRACT_ERROR',
+                message: 'The middleware response did not match the dashboard contract.',
+                requestId: correlationId,
+              },
+            },
+            502,
+          )
+        : fallback(path),
+    )
+    await mount(fetch, `/requests?id=${requestId}`)
+
+    const dialog = await screen.findByRole('dialog')
+    expect(
+      await within(dialog).findByText(
+        new RegExp(`UPSTREAM_CONTRACT_ERROR.*${correlationId}`),
+        {},
+        { timeout: 4000 },
+      ),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByText('Attempt history')).not.toBeInTheDocument()
+    expect(fetch.mock.calls.some(([path]) => path.startsWith('/api/dashboard/documents/'))).toBe(
+      false,
+    )
+  }, 10_000)
+
   it('shows reporting attempts and invoice retry counts separately from confirmed receipt evidence', async () => {
     const source = mockInvoiceDetails[mockInvoices[0].requestId]
     const fallback = requestFetch()

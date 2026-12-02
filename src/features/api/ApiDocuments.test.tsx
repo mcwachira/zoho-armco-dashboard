@@ -130,7 +130,7 @@ describe('user-provided Zoho source samples inside the existing dashboard envelo
     const link = await screen.findByRole('link', { name: 'INV-00003' })
     expect(link).toHaveAttribute('href', `/invoices?id=${id}`)
     const register = screen.getByRole('region', { name: 'Invoice table' })
-    expect(within(register).getByRole('link', { name: 'Open in Zoho Books' })).toHaveAttribute(
+    expect(within(register).getByRole('link', { name: 'Open in Books' })).toHaveAttribute(
       'href',
       `https://books.zoho.com/app/941141787#/invoices/${id}`,
     )
@@ -138,7 +138,7 @@ describe('user-provided Zoho source samples inside the existing dashboard envelo
     expect(within(register).getByText('draft')).toBeInTheDocument()
     await userEvent.click(link)
     const info = await screen.findByRole('region', { name: 'Document information' })
-    expect(screen.getByRole('link', { name: 'Open in Zoho Books' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Open in Books' })).toHaveAttribute(
       'href',
       `https://books.zoho.com/app/941141787#/invoices/${id}`,
     )
@@ -193,10 +193,7 @@ describe('user-provided Zoho source samples inside the existing dashboard envelo
     await renderDocuments('credit_note', '/credit-notes', fetch)
     await screen.findByRole('link', { name: 'CN-29' })
     const booksUrl = `https://books.zoho.com/app/941141787#/creditnotes/${document.creditnote_id}`
-    expect(screen.getByRole('link', { name: 'Open in Zoho Books' })).toHaveAttribute(
-      'href',
-      booksUrl,
-    )
+    expect(screen.getByRole('link', { name: 'Open in Books' })).toHaveAttribute('href', booksUrl)
     expect(screen.getByText('draft')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'INV-384' })).toHaveAttribute(
       'href',
@@ -204,10 +201,7 @@ describe('user-provided Zoho source samples inside the existing dashboard envelo
     )
     await userEvent.click(screen.getByRole('link', { name: 'CN-29' }))
     const info = await screen.findByRole('region', { name: 'Document information' })
-    expect(screen.getByRole('link', { name: 'Open in Zoho Books' })).toHaveAttribute(
-      'href',
-      booksUrl,
-    )
+    expect(screen.getByRole('link', { name: 'Open in Books' })).toHaveAttribute('href', booksUrl)
     expect(within(info).getByText('Modified (Nairobi)').nextElementSibling).toHaveTextContent(
       '05 Jun 2016, 12:30 EAT',
     )

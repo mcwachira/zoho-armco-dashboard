@@ -401,7 +401,7 @@ describe('operational collections', () => {
         </QueryClientProvider>,
       )
       const booksUrl = `https://books.zoho.com/app/941141787#/${kind === 'invoice' ? 'invoices' : 'creditnotes'}/${id}`
-      expect(await screen.findByRole('link', { name: 'Open in Zoho Books' })).toHaveAttribute(
+      expect(await screen.findByRole('link', { name: 'Open in Books' })).toHaveAttribute(
         'href',
         booksUrl,
       )
@@ -417,10 +417,7 @@ describe('operational collections', () => {
       expect(screen.getByRole('region', { name: 'Related writeback operation' })).toHaveTextContent(
         'failed',
       )
-      expect(screen.getByRole('link', { name: 'Open in Zoho Books' })).toHaveAttribute(
-        'href',
-        booksUrl,
-      )
+      expect(screen.getByRole('link', { name: 'Open in Books' })).toHaveAttribute('href', booksUrl)
       expect(fetcher).toHaveBeenCalledWith(
         `/api/dashboard/documents/${kind === 'invoice' ? 'invoices' : 'credit-notes'}/${id}`,
         expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),

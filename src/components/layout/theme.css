@@ -1,0 +1,133 @@
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f0f3f6;
+  --surface: #fff;
+  --surface-2: #f3f6f8;
+  --surface-3: #e6edf2;
+  --border: #c9d1da;
+  --border-strong: #8292a3;
+  --text: #172431;
+  --muted: #435366;
+  --dim: #526377;
+  --green: #147048;
+  --amber: #805400;
+  --red: #a22b38;
+  --blue: #175c9c;
+  --purple: #6040a4;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+:root {
+  color-scheme: dark;
+  --green-surface: #e2f3e9;
+  --amber-surface: #fff2d5;
+  --red-surface: #fae8eb;
+  --blue-surface: #e6effa;
+  --purple-surface: #f0eafa;
+  --green-border: #94c1a9;
+  --amber-border: #c7a66a;
+  --red-border: #c88d96;
+  --blue-border: #8dabcc;
+  --purple-border: #aaa0ce;
+  --primary-ink: #08140e;
+  --focus-ring: light-dark(#165992, #64adf1);
+  --chart-grid: light-dark(#c9d1da, #283039);
+  --chart-tick: light-dark(#435366, #89939d);
+  --chart-confirmed: light-dark(#147048, #56c992);
+  --chart-other: light-dark(#65788e, #667689);
+}
+
+.theme-toggle {
+  flex: none;
+  min-width: 40px;
+  min-height: 36px;
+}
+
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1240px) {
+  .theme-toggle span,
+  .topbar .command-trigger > span,
+  .topbar .command-trigger kbd,
+  .topbar .global-range-control > span,
+  .topbar .environment,
+  .topbar .refresh-button span,
+  .topbar .last-refresh {
+    display: none;
+  }
+
+  .topbar-left,
+  .topbar-left .crumb {
+    min-width: 0;
+  }
+
+  .topbar-left .crumb strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .topbar-right {
+    flex-shrink: 0;
+    gap: 0.5rem;
+  }
+
+  .topbar .command-trigger {
+    width: 32px;
+    min-width: 32px;
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .topbar .global-range-control .select {
+    width: 84px;
+  }
+}
+
+@media (max-width: 480px) {
+  .topbar {
+    gap: 0.35rem;
+  }
+
+  .topbar .topbar-right {
+    gap: 0.3rem;
+  }
+
+  .topbar .command-trigger,
+  .topbar .refresh-button,
+  .topbar .notification-trigger,
+  .topbar .user-trigger {
+    min-width: 28px;
+    min-height: 32px;
+  }
+
+  .topbar .api-indicator {
+    display: none;
+  }
+}
+
+.skip-dashboard {
+  position: fixed;
+  inset: 0.5rem auto auto 0.5rem;
+  z-index: 100;
+  transform: translateY(calc(-100% - 0.75rem));
+  padding: 0.65rem 1rem;
+  border-radius: 0.35rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+}
+
+.skip-dashboard:focus {
+  transform: none;
+}
+
+#dashboard-content {
+  scroll-margin-block-start: 4rem;
+}

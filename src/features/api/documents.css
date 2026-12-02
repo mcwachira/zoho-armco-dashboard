@@ -26,7 +26,7 @@
 .document-lookup label {
   display: grid;
   gap: 6px;
-  color: #a9bac4;
+  color: light-dark(var(--muted), #a9bac4);
   font-size: 12px;
 }
 .document-controls input,
@@ -35,9 +35,9 @@
   width: 100%;
   min-height: 36px;
   padding: 7px 9px;
-  color: #dce2e7;
-  background: #121a20;
-  border: 1px solid #34414c;
+  color: light-dark(var(--text), #dce2e7);
+  background: light-dark(var(--surface), #121a20);
+  border: 1px solid light-dark(var(--border), #34414c);
   border-radius: 5px;
   color-scheme: dark;
 }
@@ -89,14 +89,14 @@
   vertical-align: top;
 }
 .document-table th {
-  color: #a9bac4;
+  color: light-dark(var(--muted), #a9bac4);
   background: var(--surface-2);
   font-size: 11px;
   font-weight: 550;
   white-space: nowrap;
 }
 .document-table td {
-  color: #c4cdd5;
+  color: light-dark(var(--text), #c4cdd5);
   min-width: 115px;
 }
 .document-table tbody tr:hover {
@@ -108,7 +108,7 @@
   white-space: nowrap;
 }
 .document-number {
-  color: #88cda9;
+  color: light-dark(var(--green), #88cda9);
   overflow-wrap: anywhere;
 }
 .document-number:hover,
@@ -120,19 +120,19 @@
   font-size: 11px;
 }
 .document-status-zoho {
-  color: #9cc8ec;
-  background: #182b3a;
-  border: 1px solid #2b465c;
+  color: light-dark(var(--blue), #9cc8ec);
+  background: light-dark(var(--blue-surface), #182b3a);
+  border: 1px solid light-dark(var(--blue-border), #2b465c);
 }
 .document-status-fiscal {
-  color: #c2b3e8;
-  background: #272139;
-  border: 1px solid #483a61;
+  color: light-dark(var(--purple), #c2b3e8);
+  background: light-dark(var(--purple-surface), #272139);
+  border: 1px solid light-dark(var(--purple-border), #483a61);
 }
 .document-status-writeback {
-  color: #9bd9c3;
-  background: #17332b;
-  border: 1px solid #2b594a;
+  color: light-dark(var(--green), #9bd9c3);
+  background: light-dark(var(--green-surface), #17332b);
+  border: 1px solid light-dark(var(--green-border), #2b594a);
 }
 .document-unavailable {
   color: var(--muted);
@@ -230,7 +230,7 @@
 .document-notes {
   font-size: 12px;
   line-height: 1.7;
-  color: #b6c0c8;
+  color: light-dark(var(--text), #b6c0c8);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 0 0 18px;
@@ -300,7 +300,7 @@
 }
 .g03-warning {
   background: rgba(245, 158, 11, 0.1);
-  border: 1px solid #b7791f;
+  border: 1px solid light-dark(var(--amber-border), #b7791f);
   padding: 16px;
   border-radius: 8px;
 }
@@ -327,9 +327,9 @@
   margin-top: 20px;
 }
 .button.danger {
-  color: #fff;
+  color: light-dark(var(--text), #fff);
   background: #8f3037;
-  border: 1px solid #c44b55;
+  border: 1px solid light-dark(var(--red-border), #c44b55);
 }
 .button.danger:hover:not(:disabled) {
   background: #a63a43;

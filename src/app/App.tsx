@@ -75,6 +75,7 @@ import { refreshIntervalMs } from '@/lib/config'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { CommandPalette } from '@/components/layout/CommandPalette'
 import { NotificationCenter } from '@/components/layout/NotificationCenter'
+import { ThemeToggle, useDashboardTheme } from '@/components/layout/ThemeToggle'
 import { DashboardTour, type DashboardTourControls } from '@/features/onboarding/DashboardTour'
 import { DemoDataProvider, useDemoData, type DemoData } from '@/mocks/demo-data-context'
 import type { GlobalDateRange } from '@/types/dashboard'
@@ -235,6 +236,7 @@ function Shell() {
   const loc = useLocation()
   const navigate = useNavigate()
   const auth = useAuth()
+  const appearance = useDashboardTheme()
   const demoData = useDemoData()
   const queryClient = useQueryClient()
   const [collapsed, setCollapsed] = useState(false)
@@ -340,6 +342,9 @@ function Shell() {
   const sidebarClass = `sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNav ? 'mobile-open' : ''}`
   return (
     <div className="app-frame">
+      <a className="skip-dashboard" href="#dashboard-content">
+        Skip to main content
+      </a>
       <aside className={sidebarClass} id="dashboard-navigation" ref={navigationRef}>
         <div className="brand">
           <div className="brand-mark">
@@ -368,11 +373,12 @@ function Shell() {
             <NavLink
               onClick={() => setMobileNav(false)}
               title={item.label}
+              aria-label={item.label}
               className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
               to={item.path}
               key={item.path}
             >
-              <item.icon size={18} />
+              <item.icon size={18} aria-hidden="true" />
               <span>{item.label}</span>
               {item.path === '/monitoring' && apiMode === 'mock' && (
                 <span className="nav-count">2</span>
@@ -450,6 +456,7 @@ function Shell() {
             </div>
           </div>
           <div className="topbar-right">
+            <ThemeToggle {...appearance} />
             <CommandPalette
               allowDemoRecords={apiMode === 'mock'}
               allowApiRecords={apiMode === 'api' && auth.sessionState === 'active'}
@@ -544,7 +551,7 @@ function Shell() {
             </div>
           </div>
         </header>
-        <main className="page-wrap">
+        <main className="page-wrap" id="dashboard-content" tabIndex={-1}>
           <DashboardRangeContext.Provider value={globalRange}>
             <Routes>
               <Route path="/" element={<Navigate to="/overview" replace />} />
@@ -664,7 +671,7 @@ function Shell() {
         </main>
       </div>
       {tourEmail && <DashboardTour key={tourEmail} email={tourEmail} ref={tourRef} />}
-      <Toaster theme="dark" position="bottom-right" richColors />
+      <Toaster theme={appearance.theme} position="bottom-right" richColors />
     </div>
   )
 }
@@ -1082,24 +1089,28 @@ function Overview() {
               <AreaChart data={volumeData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="fillSuccess" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#34c88a" stopOpacity={0.23} />
-                    <stop offset="95%" stopColor="#34c88a" stopOpacity={0} />
+                    <stop offset="0%" stopColor="var(--green)" stopOpacity={0.23} />
+                    <stop offset="95%" stopColor="var(--green)" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid stroke="#242a32" vertical={false} />
+                <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
                 <XAxis
                   dataKey="label"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: '#7e8894', fontSize: 10 }}
+                  tick={{ fill: 'var(--chart-tick)', fontSize: 10 }}
                 />
-                <YAxis axisLine={false} tickLine={false} tick={{ fill: '#7e8894', fontSize: 10 }} />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: 'var(--chart-tick)', fontSize: 10 }}
+                />
                 <Tooltip
                   contentStyle={{
-                    background: '#14191f',
-                    border: '1px solid #303842',
+                    background: 'var(--surface-2)',
+                    border: '1px solid var(--border)',
                     borderRadius: 8,
-                    color: '#eef1f5',
+                    color: 'var(--text)',
                     fontSize: 12,
                   }}
                 />
@@ -1107,7 +1118,7 @@ function Overview() {
                   type="monotone"
                   dataKey="success"
                   name="Successful"
-                  stroke="#40cf92"
+                  stroke="var(--green)"
                   strokeWidth={2}
                   fill="url(#fillSuccess)"
                 />
@@ -1115,7 +1126,7 @@ function Overview() {
                   type="monotone"
                   dataKey="failed"
                   name="Failed"
-                  stroke="#ef6d72"
+                  stroke="var(--red)"
                   strokeWidth={2}
                   fill="none"
                 />
@@ -1152,20 +1163,24 @@ function Overview() {
           <div className="chart-area short">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={processingData} margin={{ top: 10, right: 8, left: -20, bottom: 0 }}>
-                <CartesianGrid stroke="#242a32" vertical={false} />
+                <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
                 <XAxis
                   dataKey="label"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: '#7e8894', fontSize: 10 }}
+                  tick={{ fill: 'var(--chart-tick)', fontSize: 10 }}
                 />
-                <YAxis axisLine={false} tickLine={false} tick={{ fill: '#7e8894', fontSize: 10 }} />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: 'var(--chart-tick)', fontSize: 10 }}
+                />
                 <Tooltip
                   contentStyle={{
-                    background: '#14191f',
-                    border: '1px solid #303842',
+                    background: 'var(--surface-2)',
+                    border: '1px solid var(--border)',
                     borderRadius: 8,
-                    color: '#eef1f5',
+                    color: 'var(--text)',
                     fontSize: 12,
                   }}
                 />
@@ -1173,7 +1188,7 @@ function Overview() {
                   type="monotone"
                   dataKey="p50"
                   name="P50"
-                  stroke="#55a9e8"
+                  stroke="var(--blue)"
                   strokeWidth={2}
                   dot={false}
                 />
@@ -1181,7 +1196,7 @@ function Overview() {
                   type="monotone"
                   dataKey="p95"
                   name="P95"
-                  stroke="#a887f2"
+                  stroke="var(--purple)"
                   strokeWidth={2}
                   dot={false}
                 />
@@ -1196,8 +1211,8 @@ function Overview() {
                 <PieChart>
                   <Pie
                     data={[
-                      { name: 'Invoices', value: invoiceCount, fill: '#45c78d' },
-                      { name: 'Credit notes', value: creditNoteCount, fill: '#5b9bcb' },
+                      { name: 'Invoices', value: invoiceCount, fill: 'var(--green)' },
+                      { name: 'Credit notes', value: creditNoteCount, fill: 'var(--blue)' },
                     ]}
                     dataKey="value"
                     innerRadius="67%"
