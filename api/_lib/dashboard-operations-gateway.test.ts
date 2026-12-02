@@ -71,6 +71,7 @@ describe('read-only gateway contract boundary', () => {
       '/events',
       '/invoices',
       '/invoices/{id}',
+      '/logs',
       '/manual-review',
       '/manual-review/{id}',
       '/operations',

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiMode, getJson } from '@/lib/api/client'
 import { apiQueryKeys } from './queryKeys'
+import { dashboardLogsPageSchema, type DashboardLogsQuery } from './log-contracts'
 import { serializeOverviewRange } from './overview-dates'
 import { refreshIntervalMs } from '@/lib/config'
 import { documentDetailPath, documentDetailSchema, type DocumentKind } from './document-contracts'
@@ -314,4 +315,23 @@ export function useRefreshMiddlewareData() {
       queryKey: apiQueryKeys.all,
       refetchType: 'active',
     })
+}
+
+export function useDashboardLogsQuery(
+  params: DashboardLogsQuery | undefined,
+  autoRefresh: boolean,
+) {
+  return useQuery({
+    queryKey: apiQueryKeys.dashboardLogs(params ?? {}),
+    enabled: apiMode === 'api' && Boolean(params),
+    queryFn: ({ signal }) =>
+      getJson(
+        `/api/dashboard${toQueryString({ dashboardResource: 'logs', ...params })}`,
+        dashboardLogsPageSchema,
+        signal,
+      ),
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchInterval: (query) => (autoRefresh && query.state.status === 'success' ? 30_000 : false),
+  })
 }

@@ -320,3 +320,75 @@ describe('request-scoped writeback gateway', () => {
     expect(JSON.stringify(failed.body())).not.toContain('private transport detail')
   })
 })
+
+describe('manual reconciliation gateway fixtures', () => {
+  const fixture = {
+    requestId: 'internal-request-17',
+    documentType: 'invoice',
+    confirmedReceiptEvidence: false,
+    writebackStatus: 'not_attempted',
+    message: 'A matching receipt was not established.',
+  }
+
+  it.each([
+    ['invoice', 'invoices'],
+    ['credit_note', 'credit-notes'],
+  ] as const)('routes %s to the non-issuing reconciliation endpoint', async (kind, collection) => {
+    const payload = { ...fixture, documentType: kind }
+    const response = await invoke({
+      kind,
+      requestId: fixture.requestId,
+      method: 'POST',
+      body: { action: 'reconcile' },
+      payload,
+    })
+    expect(response.status()).toBe(200)
+    expect(response.body()).toEqual(payload)
+    expect(response.fetch).toHaveBeenCalledOnce()
+    const [target, init] = vi.mocked(response.fetch).mock.calls[0]!
+    expect(String(target)).toBe(
+      `https://gateway.example.test/api/dashboard/reconciliation/${collection}/${fixture.requestId}`,
+    )
+    expect(init?.body).toBeUndefined()
+    expect(init?.method).toBe('POST')
+  })
+
+  it('maps unavailable routes and rejects unconfirmed writeback or an accepted-only response', async () => {
+    const request = {
+      requestId: fixture.requestId,
+      method: 'POST',
+      body: { action: 'reconcile' },
+    }
+    const unavailable = await invoke({ ...request, upstreamStatus: 404, payload: {} })
+    expect(unavailable.status()).toBe(503)
+    expect(unavailable.body()).toMatchObject({ error: { code: 'RECONCILIATION_UNAVAILABLE' } })
+    const missing = await invoke({
+      ...request,
+      upstreamStatus: 404,
+      payload: { error: { code: 'REQUEST_NOT_FOUND' } },
+    })
+    expect(missing.status()).toBe(404)
+    for (const options of [
+      { payload: { ...fixture, writebackStatus: 'succeeded' } },
+      { payload: { ...fixture, documentType: 'credit_note' } },
+      { payload: { ...fixture, requestId: 'another-request' } },
+      { payload: fixture, upstreamStatus: 202 },
+    ]) {
+      const invalid = await invoke({ ...request, ...options })
+      expect(invalid.status()).toBe(502)
+      expect(invalid.body()).toMatchObject({ error: { code: 'UPSTREAM_CONTRACT_ERROR' } })
+    }
+  })
+
+  it('rejects viewer access and extra reconciliation input', async () => {
+    const viewer = await invoke({ method: 'POST', body: { action: 'reconcile' }, role: 'viewer' })
+    expect(viewer.status()).toBe(403)
+    expect(viewer.fetch).not.toHaveBeenCalled()
+    const extra = await invoke({
+      method: 'POST',
+      body: { action: 'reconcile', cuReceiptNumber: 'untrusted' },
+    })
+    expect(extra.status()).toBe(400)
+    expect(extra.fetch).not.toHaveBeenCalled()
+  })
+})

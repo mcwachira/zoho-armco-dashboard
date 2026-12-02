@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiRequest, ApiResponse } from './dashboard-gateway'
 import { mockOverview, mockServiceHealth } from '../../src/features/api/mock-api-fixtures'
 
+import { gatewayLog, middlewareLog } from '../../src/features/api/__fixtures__/operational-logs'
+
 const createdFrom = '2026-11-13T04:30:17.469Z'
 const createdTo = '2026-11-14T04:30:17.469Z'
 const encodedDates =
@@ -531,6 +533,120 @@ describe('Overview offset-aware wire contract', () => {
     )
     expect(response.status()).toBe(400)
     expect(response.body()).toMatchObject({ error: { code: 'INVALID_QUERY' } })
+    expect(upstream).not.toHaveBeenCalled()
+  })
+})
+
+describe('operational logs through the authenticated dashboard BFF', () => {
+  const logParams = new URLSearchParams({
+    dashboardResource: 'logs',
+    from: '2026-12-01T00:00:00.000Z',
+    to: '2026-12-02T23:59:59.999Z',
+  })
+  const logUrl = '/api/dashboard?' + logParams
+
+  it('forwards the fixed route, service, severity, document, search and cursor filters', async () => {
+    const payload = { items: [middlewareLog], nextCursor: 'next.cursor' }
+    const upstream = vi.fn().mockResolvedValue(Response.json(payload))
+    vi.stubGlobal('fetch', upstream)
+    const { default: handler } = await import('../dashboard')
+    const response = responseMock()
+    const filters = new URLSearchParams({
+      service: 'middleware',
+      level: 'error',
+      search: 'writeback',
+      requestId: middlewareLog.requestId,
+      correlationId: middlewareLog.correlationId,
+      zohoDocumentId: middlewareLog.zohoDocumentId,
+      documentNumber: middlewareLog.documentNumber,
+      documentType: middlewareLog.documentType,
+      cursor: 'current.cursor',
+      limit: '1',
+    })
+    await handler(
+      { method: 'GET', url: logUrl + '&' + filters, headers: { cookie: sessionCookie() } },
+      response.res,
+    )
+    expect(response.status()).toBe(200)
+    expect(response.body()).toEqual(payload)
+    const [url, options] = upstream.mock.calls[0]!
+    expect(url.pathname).toBe('/api/dashboard/logs')
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      ...Object.fromEntries(filters),
+      from: logParams.get('from'),
+      to: logParams.get('to'),
+    })
+    expect(options.method).toBe('GET')
+    expect(options.headers).toEqual({
+      Accept: 'application/json',
+      Authorization: 'Bearer ' + serviceCredential,
+      'X-Request-ID': expect.any(String),
+    })
+  })
+
+  it.each([
+    '&service=gateway&service=middleware',
+    '&level=trace',
+    '&limit=0x19',
+    '&limit=101',
+    '&cursor=%2Fetc%2Fpath',
+    '&path=logs',
+    '&from=2026-10-01T00%3A00%3A00.000Z',
+  ])('rejects invalid or duplicate filters before forwarding (%s)', async (extraQuery) => {
+    const upstream = vi.fn()
+    vi.stubGlobal('fetch', upstream)
+    const { default: handler } = await import('../dashboard')
+    const response = responseMock()
+    const url = extraQuery.startsWith('&from=')
+      ? logUrl.replace(/&from=[^&]+/, '') + extraQuery
+      : logUrl + extraQuery
+    await handler({ method: 'GET', url, headers: { cookie: sessionCookie() } }, response.res)
+    expect(response.status()).toBe(400)
+    expect(response.body()).toMatchObject({ error: { code: 'INVALID_QUERY' } })
+    expect(upstream).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [200, { items: [gatewayLog], nextCursor: null }, 502, 'UPSTREAM_CONTRACT_ERROR'],
+    [
+      200,
+      { items: [{ ...middlewareLog, metadata: ['unexpected'] }], nextCursor: null },
+      502,
+      'UPSTREAM_CONTRACT_ERROR',
+    ],
+    [200, { items: [middlewareLog], nextCursor: 'current' }, 502, 'UPSTREAM_CONTRACT_ERROR'],
+    [404, { error: { code: 'NOT_FOUND' } }, 404, 'NOT_FOUND'],
+    [503, { error: { code: 'LOGS_UNAVAILABLE' } }, 503, 'LOGS_UNAVAILABLE'],
+  ])(
+    'maps upstream status or malformed payload without inventing data',
+    async (upstreamStatus, payload, status, code) => {
+      const upstream = vi.fn().mockResolvedValue(Response.json(payload, { status: upstreamStatus }))
+      vi.stubGlobal('fetch', upstream)
+      const { default: handler } = await import('../dashboard')
+      const response = responseMock()
+      await handler(
+        {
+          method: 'GET',
+          url: logUrl + '&cursor=current&service=middleware',
+          headers: { cookie: sessionCookie() },
+        },
+        response.res,
+      )
+      expect(response.status()).toBe(status)
+      expect(response.body()).toMatchObject({ error: { code } })
+    },
+  )
+
+  it('requires the existing cookie and rejects mutation methods', async () => {
+    const upstream = vi.fn()
+    vi.stubGlobal('fetch', upstream)
+    const { default: handler } = await import('../dashboard')
+    const anonymous = responseMock()
+    await handler({ method: 'GET', url: logUrl, headers: {} }, anonymous.res)
+    expect(anonymous.status()).toBe(401)
+    const post = responseMock()
+    await handler({ method: 'POST', url: logUrl, headers: { cookie: sessionCookie() } }, post.res)
+    expect(post.status()).toBe(405)
     expect(upstream).not.toHaveBeenCalled()
   })
 })

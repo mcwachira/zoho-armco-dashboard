@@ -1,8 +1,10 @@
+import type { DashboardLogsPage, DashboardLogsQuery } from '../../src/features/api/log-contracts.js'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { dashboardGatewayNamespace, dashboardReadRoutes } from './dashboard-contracts.js'
 import type { DocumentDetail } from '../../src/features/api/document-contracts.js'
 import { cancelReceiptSchema, receiptStateSchema } from '../../src/features/api/device-contracts.js'
+import { manualReconciliationSchema } from '../../src/features/api/manual-reconciliation-contract.js'
 import { writebackRecoverySchema } from '../../src/features/api/writeback-recovery-contracts.js'
 import {
   requireDashboardSession,
@@ -217,7 +219,7 @@ export async function handleDashboardRequest(
   const parsedQuery = parseQuery(requestUrl.searchParams)
   if (!parsedQuery) return reply(400, 'INVALID_QUERY', 'Query parameters must not repeat.')
   const normalizedQuery: Record<string, string | number> = { ...parsedQuery }
-  for (const key of ['page', 'pageSize']) {
+  for (const key of ['page', 'pageSize', ...(resource === 'logs' ? ['limit'] : [])]) {
     if (normalizedQuery[key] === undefined) continue
     // Accept decimal integers only. Number() alone also accepts whitespace,
     // exponents and hexadecimal values that are not valid pagination inputs.
@@ -426,7 +428,7 @@ export async function handleDashboardRequest(
         'UPSTREAM_CONTRACT_ERROR',
         'The middleware response did not match the dashboard contract.',
         undefined,
-        isInvoiceRequestDetailFailure
+        isInvoiceRequestDetailFailure || resource === 'logs'
           ? undefined
           : validationDiagnostics(payload, parsed.error.issues),
       )
@@ -486,6 +488,32 @@ export async function handleDashboardRequest(
           502,
           'UPSTREAM_CONTRACT_ERROR',
           'The middleware overview did not match the requested date range.',
+        )
+    }
+    if (resource === 'logs') {
+      const { from, to, service, level, limit, cursor } = queryResult.data as DashboardLogsQuery
+      const { items, nextCursor } = parsed.data as DashboardLogsPage
+      let previousTimestamp = Date.parse(to)
+      const fromTimestamp = Date.parse(from)
+      const invalidEntry = items.some((entry) => {
+        const timestamp = Date.parse(entry.timestamp)
+        const invalid =
+          timestamp > previousTimestamp ||
+          timestamp < fromTimestamp ||
+          (service !== undefined && entry.service !== service) ||
+          (level !== undefined && entry.level !== level)
+        previousTimestamp = timestamp
+        return invalid
+      })
+      if (
+        items.length > limit ||
+        invalidEntry ||
+        (nextCursor && (!items.length || nextCursor === cursor))
+      )
+        return reply(
+          502,
+          'UPSTREAM_CONTRACT_ERROR',
+          'The gateway log page did not match the requested filters or pagination.',
         )
     }
     const requestedPage = queryResult.data as { page?: number; pageSize?: number }
@@ -844,6 +872,9 @@ export async function handleDashboardWritebackRequest(
   if (session.role !== 'admin' && session.role !== 'operator')
     return reply(403, 'FORBIDDEN', 'Administrator or operations permission is required.')
 
+  const reconciliation =
+    method === 'POST' &&
+    z.strictObject({ action: z.literal('reconcile') }).safeParse(req.body).success
   if (method === 'POST') {
     const headers = Object.fromEntries(
       Object.entries(req.headers).map(([key, value]) => [key.toLowerCase(), value]),
@@ -858,7 +889,7 @@ export async function handleDashboardWritebackRequest(
     if (
       origin !== dependencies.env.DASHBOARD_AUTH_URL ||
       (fetchSite !== undefined && fetchSite !== 'same-origin') ||
-      !emptyBody
+      (!emptyBody && !reconciliation)
     )
       return reply(400, 'INVALID_REQUEST', 'The writeback recovery request is invalid.')
   }
@@ -912,7 +943,7 @@ export async function handleDashboardWritebackRequest(
   }
 
   const target = new URL(
-    `/api/dashboard/writebacks/${documentType === 'invoice' ? 'invoices' : 'credit-notes'}/${encodeURIComponent(requestIdFromPath)}`,
+    `/api/dashboard/${reconciliation ? 'reconciliation' : 'writebacks'}/${documentType === 'invoice' ? 'invoices' : 'credit-notes'}/${encodeURIComponent(requestIdFromPath)}`,
     base,
   )
   const controller = new AbortController()
@@ -934,11 +965,25 @@ export async function handleDashboardWritebackRequest(
     retainRequestId(
       upstream.headers.get('x-request-id') ?? upstream.headers.get('x-correlation-id'),
     )
+    if (reconciliation && [405, 501].includes(upstream.status))
+      return reply(
+        503,
+        'RECONCILIATION_UNAVAILABLE',
+        'The gateway does not expose reconciliation.',
+        upstream.status,
+      )
     let payload: unknown
     try {
       payload = await readBoundedJson(upstream, controller.signal, 262_144)
     } catch {
       if (controller.signal.aborted) throw new Error('Upstream timed out')
+      if (reconciliation && upstream.status === 404)
+        return reply(
+          503,
+          'RECONCILIATION_UNAVAILABLE',
+          'The gateway does not expose reconciliation.',
+          404,
+        )
       return reply(
         502,
         'UPSTREAM_CONTRACT_ERROR',
@@ -946,6 +991,22 @@ export async function handleDashboardWritebackRequest(
       )
     }
 
+    if (reconciliation && upstream.ok) {
+      const parsed = manualReconciliationSchema.safeParse(payload)
+      if (
+        upstream.status !== 200 ||
+        !parsed.success ||
+        parsed.data.requestId !== requestIdFromPath ||
+        parsed.data.documentType !== documentType ||
+        containsProtectedData(parsed.data)
+      )
+        return reply(
+          502,
+          'UPSTREAM_CONTRACT_ERROR',
+          'The gateway did not return a confirmed reconciliation result. Refresh the request status.',
+        )
+      return res.status(200).json(parsed.data)
+    }
     if (upstream.ok) {
       const parsed = writebackRecoverySchema.safeParse(payload)
       if (!parsed.success || parsed.data.requestId !== requestIdFromPath)
@@ -1005,7 +1066,9 @@ export async function handleDashboardWritebackRequest(
     const safeCode =
       rawCode && /^[A-Z][A-Z0-9_]{0,79}$/.test(rawCode) && !containsProtectedData(rawCode)
         ? rawCode
-        : 'WRITEBACK_GATEWAY_ERROR'
+        : reconciliation
+          ? 'RECONCILIATION_GATEWAY_ERROR'
+          : 'WRITEBACK_GATEWAY_ERROR'
     const safeMessage =
       rawMessage &&
       rawMessage.length <= 500 &&
@@ -1015,11 +1078,24 @@ export async function handleDashboardWritebackRequest(
       )
         ? rawMessage
         : `The writeback gateway returned HTTP ${upstream.status}.`
+    if (reconciliation && upstream.status === 404 && safeCode !== 'REQUEST_NOT_FOUND')
+      return reply(
+        503,
+        'RECONCILIATION_UNAVAILABLE',
+        'The gateway does not expose reconciliation.',
+        404,
+      )
     const status = upstream.status === 401 ? 502 : upstream.status
     return reply(status, safeCode, safeMessage, upstream.status)
   } catch {
     return controller.signal.aborted
-      ? reply(504, 'UPSTREAM_TIMEOUT', 'The writeback request timed out; refresh its status.')
+      ? reply(
+          504,
+          'UPSTREAM_TIMEOUT',
+          reconciliation
+            ? 'The reconciliation request timed out. Refresh the request status.'
+            : 'The writeback request timed out; refresh its status.',
+        )
       : reply(502, 'UPSTREAM_UNAVAILABLE', 'The writeback gateway could not be reached.')
   } finally {
     clearTimeout(timeout)

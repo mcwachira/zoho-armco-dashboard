@@ -26,6 +26,7 @@ export const apiQueryKeys = {
     [...apiQueryKeys.dashboard(), 'manual-review', params] as const,
   dashboardReconciliation: (params: object) =>
     [...apiQueryKeys.dashboard(), 'reconciliation', params] as const,
+  dashboardLogs: (params: object) => [...apiQueryKeys.dashboard(), 'logs', params] as const,
   dashboardDevice: () => [...apiQueryKeys.dashboard(), 'device'] as const,
   dashboardServices: () => [...apiQueryKeys.dashboard(), 'services'] as const,
   dashboardCapabilities: () => [...apiQueryKeys.dashboard(), 'capabilities'] as const,

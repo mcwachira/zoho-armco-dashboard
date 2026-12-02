@@ -1,5 +1,9 @@
 import { z } from 'zod'
 import {
+  dashboardLogsPageSchema,
+  dashboardLogsQuerySchema,
+} from '../../src/features/api/log-contracts.js'
+import {
   documentPageSchema,
   documentDetailSchema,
 } from '../../src/features/api/document-contracts.js'
@@ -37,6 +41,7 @@ export type DashboardGatewayPath =
   | '/writebacks'
   | '/reconciliation'
   | '/events'
+  | '/logs'
   | '/operations'
   | '/documents/invoices'
   | '/documents/credit-notes'
@@ -196,6 +201,11 @@ export const dashboardReadRoutes: Record<string, DashboardReadRoute> = {
   reconciliation: {
     path: '/reconciliation',
     query: listQuery,
+  },
+  logs: {
+    path: '/logs',
+    query: dashboardLogsQuerySchema,
+    response: dashboardLogsPageSchema,
   },
   events: {
     path: '/events',

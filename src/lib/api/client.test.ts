@@ -331,7 +331,8 @@ it.each([
     )
     vi.stubGlobal('fetch', fetchSpy)
     try {
-      const { getWritebackRecovery, retryWritebackRecovery } = await import('./client')
+      const { getWritebackRecovery, retryWritebackRecovery, reconcileFiscalization } =
+        await import('./client')
       const schema = z.object({ status: z.string(), requestId: z.string() })
       await getWritebackRecovery(kind, id, schema)
       expect(fetchSpy).toHaveBeenLastCalledWith(
@@ -347,6 +348,16 @@ it.each([
       expect(options.body).toBeUndefined()
       expect(options.headers).toEqual({ Accept: 'application/json' })
       expect(JSON.stringify(options)).not.toMatch(/authorization|bearer|operator/i)
+      await reconcileFiscalization(kind, id, schema)
+      expect(fetchSpy).toHaveBeenLastCalledWith(
+        `/api/dashboard/writebacks/${collection}/${id}`,
+        expect.objectContaining({
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reconcile' }),
+        }),
+      )
     } finally {
       vi.unstubAllEnvs()
       vi.unstubAllGlobals()

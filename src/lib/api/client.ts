@@ -85,6 +85,18 @@ export async function retryWritebackRecovery<T>(
     timeoutMs: 25_000,
   })
 }
+/** Ask the gateway to recover evidence for an existing fiscalization request. */
+export async function reconcileFiscalization<T>(
+  kind: WritebackDocumentType,
+  requestId: string,
+  schema: ZodType<T>,
+): Promise<T> {
+  return dashboardJson(writebackRecoveryPath(kind, requestId), schema, undefined, {
+    method: 'POST',
+    body: { action: 'reconcile' },
+    timeoutMs: 28_000,
+  })
+}
 async function dashboardJson<T>(
   path: string,
   schema: ZodType<T>,
@@ -120,16 +132,19 @@ async function dashboardJson<T>(
     writebackPath && (request?.method === 'GET' || request?.method === 'POST')
       ? request.method
       : undefined
+  const hasBody = deviceCancel || (writebackRequest === 'POST' && request?.body !== undefined)
   const documentDetailPath =
     /^\/api\/dashboard\/documents\/invoices\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(path) ||
     /^\/api\/dashboard\/documents\/credit-notes\/[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(path)
-  if (!path.startsWith('/api/dashboard/') && !deviceRead && !deviceCancel)
+  const operationalLogsRead = path.startsWith('/api/dashboard?dashboardResource=logs&')
+  if (!operationalLogsRead && !path.startsWith('/api/dashboard/') && !deviceRead && !deviceCancel)
     throw new ApiError('Only dashboard read routes are available.', undefined, 'configuration')
   if (
     !deviceRead &&
     !deviceCancel &&
     !writebackRequest &&
     !documentDetailPath &&
+    !operationalLogsRead &&
     !/^\/api\/dashboard\/(overview|invoices|invoice|credit-notes|credit-note|services|device|capabilities|writebacks|manual-review|manual-review-case|reconciliation|events|operations|documents\/(?:invoices|invoice|credit-notes|credit-note)|requests|request|writeback|health|telemetry)(\?|$)/.test(
       path,
     )
@@ -149,9 +164,9 @@ async function dashboardJson<T>(
       method: deviceCancel || writebackRequest === 'POST' ? 'POST' : 'GET',
       headers: {
         Accept: 'application/json',
-        ...(deviceCancel ? { 'Content-Type': 'application/json' } : {}),
+        ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
       },
-      ...(deviceCancel ? { body: JSON.stringify(request.body ?? {}) } : {}),
+      ...(hasBody ? { body: JSON.stringify(request?.body ?? {}) } : {}),
       signal: controller.signal,
       credentials: 'same-origin',
       cache: 'no-store',
