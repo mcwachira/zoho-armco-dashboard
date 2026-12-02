@@ -358,14 +358,14 @@ describe('operational collections', () => {
       vi.stubEnv('VITE_DATA_MODE', 'api')
       const { invoiceDocumentFixture, creditNoteDocumentFixture } =
         await import('./__fixtures__/document-fixtures')
-      const id =
-        kind === 'invoice'
-          ? invoiceDocumentFixture.invoice_id
-          : creditNoteDocumentFixture.creditnote_id
+      const id = kind === 'invoice' ? '903000000000072369' : '903000000000072370'
       const detail = {
         documentType: kind,
         zohoDocumentId: id,
-        document: kind === 'invoice' ? invoiceDocumentFixture : creditNoteDocumentFixture,
+        document:
+          kind === 'invoice'
+            ? { ...invoiceDocumentFixture, invoice_id: id }
+            : { ...creditNoteDocumentFixture, creditnote_id: id },
         fiscalizationRequest: null,
       }
       const writeback = {
@@ -400,6 +400,11 @@ describe('operational collections', () => {
           </MemoryRouter>
         </QueryClientProvider>,
       )
+      const booksUrl = `https://books.zoho.com/app/941141787#/${kind === 'invoice' ? 'invoices' : 'creditnotes'}/${id}`
+      expect(await screen.findByRole('link', { name: 'Open in Zoho Books' })).toHaveAttribute(
+        'href',
+        booksUrl,
+      )
       await userEvent.setup().click(await screen.findByRole('link', { name: new RegExp(id) }))
       expect(
         await screen.findByRole('heading', {
@@ -411,6 +416,10 @@ describe('operational collections', () => {
       ).toBeInTheDocument()
       expect(screen.getByRole('region', { name: 'Related writeback operation' })).toHaveTextContent(
         'failed',
+      )
+      expect(screen.getByRole('link', { name: 'Open in Zoho Books' })).toHaveAttribute(
+        'href',
+        booksUrl,
       )
       expect(fetcher).toHaveBeenCalledWith(
         `/api/dashboard/documents/${kind === 'invoice' ? 'invoices' : 'credit-notes'}/${id}`,
@@ -521,14 +530,19 @@ describe('operational collections', () => {
       message: 'Writeback needs attention.',
       metadata: { retryCount: 2 },
     }
-    const fetcher = vi.fn<typeof fetch>(async () =>
-      response({ page: 1, pageSize: 25, total: 1, items: [event] }),
+    const fetcher = vi.fn<typeof fetch>(async (url) =>
+      String(url).startsWith('/api/dashboard/events?')
+        ? response({ page: 1, pageSize: 25, total: 1, items: [event] })
+        : response({ items: [], nextCursor: null }),
     )
     const client = await showPage(fetcher, '/events', 'events')
     expect(await screen.findByText('Writeback needs attention.')).toBeInTheDocument()
     expect(screen.getByText('writeback_failed')).toBeInTheDocument()
     expect(screen.getByText(/No request ID/)).toBeInTheDocument()
-    expect(fetcher).toHaveBeenCalledOnce()
+    expect(
+      fetcher.mock.calls.filter(([url]) => String(url).startsWith('/api/dashboard/events?')),
+    ).toHaveLength(1)
+    expect(await screen.findByText('No operational logs match these filters.')).toBeVisible()
     client.clear()
   })
 

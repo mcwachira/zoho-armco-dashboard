@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
+import { ZohoBooksLink } from './ZohoBooksLink'
 import type { DocumentDetail, DocumentKind } from './document-contracts'
 import {
   documentAmount,
@@ -82,10 +83,12 @@ export function DocumentDetailView({
   data,
   kind,
   writebackOperation,
+  showBooksLink = true,
 }: {
   data: DocumentDetail
   kind: DocumentKind
   writebackOperation?: WritebackOperation
+  showBooksLink?: boolean
 }) {
   const doc = data.document
   const fiscal = data.fiscalizationRequest
@@ -100,6 +103,7 @@ export function DocumentDetailView({
           <p>{doc.customer_name || 'Customer unavailable'}</p>
         </div>
         <div className="document-status-pair">
+          {showBooksLink && <ZohoBooksLink kind={kind} zohoDocumentId={data.zohoDocumentId} />}
           <span>
             Zoho status <DocumentStatus value={doc.status} source="zoho" />
           </span>

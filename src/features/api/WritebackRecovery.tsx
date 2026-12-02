@@ -4,6 +4,7 @@ import { RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { apiMode, getWritebackRecovery, retryWritebackRecovery } from '@/lib/api/client'
+import { invalidateRecoveryQueries } from './manual-recovery'
 import { writebackRecoverySchema, type WritebackRecovery } from './writeback-recovery-contracts'
 
 type Kind = 'invoice' | 'credit-note'
@@ -36,14 +37,16 @@ export function WritebackRecovery({ kind, requestId }: { kind: Kind; requestId: 
     retry: false,
     onSuccess: (result) => {
       queryClient.setQueryData(queryKey, result)
-      toast.success('Zoho writeback recovery request accepted by the gateway.')
+      if (result.status === 'succeeded') toast.success('Zoho writeback completed.')
+      else if (result.status === 'failed') toast.error('Zoho writeback failed.')
+      else if (result.status === 'outcome_unknown')
+        toast.warning('Zoho writeback outcome is unknown.')
+      else toast.info('Zoho writeback is pending.')
     },
     onError: (error) => {
       toast.error(error instanceof Error ? error.message : 'Zoho writeback recovery failed.')
     },
-    onSettled: async () => {
-      await query.refetch({ cancelRefetch: false })
-    },
+    onSettled: () => invalidateRecoveryQueries(queryClient),
   })
 
   const current = query.data

@@ -281,6 +281,10 @@ describe('authenticated operational views', () => {
 
     expect(await screen.findByText('INV-42')).toBeInTheDocument()
     expect(screen.getAllByText('CU-42').length).toBeGreaterThan(0)
+    expect(screen.getByRole('link', { name: 'Zoho writeback recovery' })).toHaveAttribute(
+      'href',
+      '/requests?kind=invoice&id=request-42',
+    )
     expect(fetchSpy).toHaveBeenCalledWith(
       expect.stringMatching(/^\/api\/dashboard\/invoices\?/),
       expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),

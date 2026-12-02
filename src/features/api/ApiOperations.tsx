@@ -10,7 +10,9 @@ import {
 } from './queries'
 import type { ManualReviewCase, ManualReviewSummaryItem } from './schemas'
 import { dashboardEventsPageSchema, writebackOperationsPageSchema } from './operation-contracts'
+import { ApiOperationalLogs } from './ApiOperationalLogs'
 import { ApiReceiptReconciliation } from './ApiDocuments'
+import { ZohoBooksLink } from './ZohoBooksLink'
 import './api-operational-pages.css'
 
 export type OperationFamily = 'manual-review' | 'reconciliation' | 'events' | 'operations'
@@ -386,6 +388,7 @@ function ApiGenericOperationCollection({
           <p>{info.description}</p>
         </div>
       </div>
+      {family === 'events' && <ApiOperationalLogs />}
       <div className="api-source-note">{info.limitation}</div>
       {
         <form
@@ -651,14 +654,21 @@ export function ApiWritebackOperations() {
                       <tr key={row.writebackId}>
                         <td>
                           {documentPath ? (
-                            <Link
-                              className="document-number"
-                              to={documentPath}
-                              state={{ writebackOperation: row }}
-                              aria-label={`Open ${isCreditNote ? 'credit note' : 'invoice'} details for ${row.documentId}`}
-                            >
-                              {row.documentId}
-                            </Link>
+                            <>
+                              <Link
+                                className="document-number"
+                                to={documentPath}
+                                state={{ writebackOperation: row }}
+                                aria-label={`Open ${isCreditNote ? 'credit note' : 'invoice'} details for ${row.documentId}`}
+                              >
+                                {row.documentId}
+                              </Link>
+                              <ZohoBooksLink
+                                kind={isCreditNote ? 'credit_note' : 'invoice'}
+                                zohoDocumentId={row.documentId}
+                                iconOnly
+                              />
+                            </>
                           ) : (
                             <strong>{row.documentId}</strong>
                           )}

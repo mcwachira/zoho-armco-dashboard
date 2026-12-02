@@ -1,3 +1,5 @@
+import { ManualReconciliation } from './ManualReconciliation'
+import { recoveryAction, type RecoveryRequest } from './manual-recovery'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
@@ -29,6 +31,7 @@ import {
 } from './document-provisional'
 import { DocumentDetailView, DocumentStatus, RelatedInvoice } from './DocumentDetailView'
 import { writebackOperationSchema } from './operation-contracts'
+import { ZohoBooksLink } from './ZohoBooksLink'
 import { ReceiptReconciliation, ReconciliationBadge } from './ReceiptReconciliation'
 import {
   receiptReconciliationStatuses,
@@ -432,9 +435,12 @@ export function ApiDocuments({
                         <tr key={`${rowId ?? 'missing'}-${index}`}>
                           <td>
                             {rowId ? (
-                              <Link className="document-number" to={`${pluralPath}?${target}`}>
-                                {documentNumber(row, kind) || rowId}
-                              </Link>
+                              <>
+                                <Link className="document-number" to={`${pluralPath}?${target}`}>
+                                  {documentNumber(row, kind) || rowId}
+                                </Link>
+                                <ZohoBooksLink kind={kind} zohoDocumentId={rowId} iconOnly />
+                              </>
                             ) : (
                               <span title="The source did not provide a supported document ID">
                                 {documentNumber(row, kind) || 'Unavailable'}
@@ -629,9 +635,21 @@ function FiscalizationEvidence({
     : null
   const values = summary.deviceValues
 
+  const recoveryRequest: RecoveryRequest = {
+    requestId,
+    documentType: kind,
+    fiscalizationStatus: summary.executionStatus ?? summary.status,
+    reconciliationStatus: summary.status,
+    confirmedReceiptEvidence: summary.receiptConfirmed,
+    writebackStatus: summary.writebackStatus,
+  }
+
   return (
     <details className="document-reconciliation">
       <summary>View fiscalization evidence</summary>
+      {recoveryAction(recoveryRequest) && (
+        <ManualReconciliation request={recoveryRequest} linkWriteback />
+      )}
       <dl className="document-fields">
         <div>
           <dt>Zoho document ID</dt>

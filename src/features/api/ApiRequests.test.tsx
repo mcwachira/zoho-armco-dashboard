@@ -80,6 +80,35 @@ function requestFetch(total = 1) {
 }
 
 describe('documented fiscalization request history', () => {
+  it.each(['invoice', 'credit_note'] as const)(
+    'opens the original Zoho %s from its execution detail using its document association',
+    async (kind) => {
+      const source =
+        kind === 'invoice'
+          ? mockInvoiceDetails[mockInvoices[0].requestId]
+          : mockCreditNoteDetails[mockCreditNotes[1].requestId]
+      const zohoDocumentId = '903000000000072369'
+      const request = { ...source.request, zohoDocumentId }
+      const fallback = requestFetch()
+      const detailRoute = kind === 'invoice' ? 'invoice' : 'credit-note'
+      const fetch = vi.fn(async (path: string) =>
+        path.startsWith(`/api/dashboard/${detailRoute}?`)
+          ? json({ ...source, request })
+          : fallback(path),
+      )
+
+      await mount(fetch, `/requests?kind=${kind}&id=${encodeURIComponent(request.requestId)}`)
+
+      const drawer = await screen.findByRole('dialog')
+      const link = await within(drawer).findByRole('link', { name: 'Open in Zoho Books' })
+      const module = kind === 'invoice' ? 'invoices' : 'creditnotes'
+      expect(link).toHaveAttribute(
+        'href',
+        `https://books.zoho.com/app/941141787#/${module}/${zohoDocumentId}`,
+      )
+    },
+  )
+
   it('renders metadata-only request snapshots alongside the source Zoho invoice', async () => {
     const source = mockInvoiceDetails[mockInvoices[0]!.requestId]!
     const fallback = requestFetch()
@@ -447,6 +476,7 @@ describe('invoice and credit-note processing error visibility', () => {
       const request = {
         ...source,
         fiscalizationStatus: kind === 'invoice' ? 'OutcomeUnknown' : 'RECONCILIATION_REQUIRED',
+        reconciliationStatus: 'reconciliation_required',
         confirmedReceiptEvidence: false,
         receiptNumber: null,
         qrCode: null,
@@ -484,6 +514,7 @@ describe('invoice and credit-note processing error visibility', () => {
       ).toHaveTextContent('failed')
       expect(within(diagnostics).getByText('ZOHO_UPDATE_REJECTED')).toBeInTheDocument()
       expect(diagnostics).toHaveTextContent('whether the G03 currently has an open receipt')
+      expect(within(dialog).getByRole('button', { name: 'Reconcile' })).toBeEnabled()
       expect(fetch.mock.calls.every(([path]) => path.startsWith('/api/dashboard/'))).toBe(true)
     },
   )

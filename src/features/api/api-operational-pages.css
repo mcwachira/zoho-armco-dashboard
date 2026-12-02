@@ -313,6 +313,13 @@
 .api-data-table {
   min-width: 1020px;
 }
+.fiscalization-row-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  max-width: 10rem;
+}
 .api-data-table th {
   position: sticky;
   z-index: 1;
@@ -787,4 +794,49 @@
   .writeback-recovery-fields {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.api-operational-logs {
+  scroll-margin-top: 88px;
+  margin-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+
+.logs-filters,
+.logs-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.logs-list {
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+
+.logs-list summary {
+  cursor: pointer;
+}
+
+.logs-list summary > * {
+  margin-inline-end: 10px;
+}
+
+.logs-message,
+.logs-evidence pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.api-operational-logs dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.api-operational-logs dd {
+  margin: 0;
 }

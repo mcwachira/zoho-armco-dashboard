@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   FileCheck2,
+  FileText,
   Filter,
   Gauge,
   RefreshCw,
@@ -56,8 +57,11 @@ import type {
 import { invoiceFiscalizationStatusSchema, creditNoteFiscalizationStateSchema } from './schemas'
 import { ApiOperationsHome, ApiWritebackOperations } from './ApiOperations'
 import { DocumentDetailView } from './DocumentDetailView'
+import { ZohoBooksLink } from './ZohoBooksLink'
+import { ManualReconciliation } from './ManualReconciliation'
 import { WritebackRecovery } from './WritebackRecovery'
 import { OverviewDateFilters, useOverviewDateRange } from './OverviewDateFilters'
+import { documentLogsPath, operationalLogsId } from './log-navigation'
 import './api-operational-pages.css'
 
 type RecordKind = 'invoice' | 'credit_note'
@@ -1243,23 +1247,48 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
                             <td>{new Date(row.updatedAt).toLocaleString()}</td>
                           )}
                           <td>
-                            <Link
-                              to={`/requests?kind=${row.documentType}&id=${encodeURIComponent(row.requestId)}`}
-                              onClick={(event) => event.stopPropagation()}
-                              aria-label={`Open execution request ${row.requestId}`}
-                            >
-                              Execution
-                            </Link>
-                            <button
-                              className="icon-button"
-                              aria-label={`Open execution details for ${row.documentNumber ?? row.requestId}`}
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                setSelected({ kind, id: row.requestId })
-                              }}
-                            >
-                              <ExternalLink size={14} />
-                            </button>
+                            <div className="fiscalization-row-actions">
+                              <Link
+                                to={`/requests?kind=${row.documentType}&id=${encodeURIComponent(row.requestId)}`}
+                                onClick={(event) => event.stopPropagation()}
+                                aria-label={`Open execution request ${row.requestId}`}
+                              >
+                                Execution
+                              </Link>
+                              <ZohoBooksLink
+                                kind={row.documentType}
+                                zohoDocumentId={row.zohoDocumentId}
+                                iconOnly
+                              />
+                              <button
+                                className="icon-button"
+                                aria-label={`Open execution details for ${row.documentNumber ?? row.requestId}`}
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  setSelected({ kind, id: row.requestId })
+                                }}
+                              >
+                                <ExternalLink size={14} />
+                              </button>
+                              <Link
+                                className="icon-button"
+                                title="View logs"
+                                aria-label={`View logs for ${row.documentNumber ?? row.requestId}`}
+                                onClick={(event) => event.stopPropagation()}
+                                onKeyDown={(event) => event.stopPropagation()}
+                                to={documentLogsPath({
+                                  requestId: row.requestId,
+                                  zohoDocumentId: row.zohoDocumentId,
+                                  documentType: row.documentType,
+                                  documentNumber: row.documentNumber,
+                                  correlationId:
+                                    'correlationId' in row ? row.correlationId : undefined,
+                                })}
+                              >
+                                <FileText size={14} />
+                              </Link>
+                              <ManualReconciliation request={row} linkWriteback />
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1482,6 +1511,22 @@ export function RecordDrawer({
               >
                 {selected.kind === 'invoice' ? 'Invoice Details' : 'Credit Note Details'}
               </Link>
+              {' · '}
+              <Link
+                to={documentLogsPath({
+                  requestId: request.requestId,
+                  zohoDocumentId: request.zohoDocumentId,
+                  documentType: request.documentType,
+                  documentNumber: request.documentNumber,
+                  correlationId:
+                    'correlationId' in request && typeof request.correlationId === 'string'
+                      ? request.correlationId
+                      : undefined,
+                })}
+              >
+                View logs
+              </Link>{' '}
+              <ZohoBooksLink kind={selected.kind} zohoDocumentId={request.zohoDocumentId} />
             </p>
           )}
           {query.error instanceof ApiError && query.error.kind === 'disabled' ? (
@@ -1518,6 +1563,7 @@ export function RecordDrawer({
                   </button>
                 </div>
               </div>
+              <ManualReconciliation request={request} />
               <DetailSection title="Document & processing">
                 <DetailLine label="Type" value={selected.kind.replace('_', ' ')} />
                 <DetailLine label="Amount" value={formatAmount(request.amount, request.currency)} />
@@ -1552,7 +1598,11 @@ export function RecordDrawer({
                         : 'The source document could not be retrieved.'}
                     </p>
                   ) : sourceDocument.data ? (
-                    <DocumentDetailView data={sourceDocument.data} kind="invoice" />
+                    <DocumentDetailView
+                      data={sourceDocument.data}
+                      kind="invoice"
+                      showBooksLink={false}
+                    />
                   ) : (
                     <p role="status">Source invoice details are not available.</p>
                   )}
@@ -2628,6 +2678,9 @@ function LegacyApiMonitoring() {
             />
           </Panel>
           <Panel title="System events" subtitle="Persisted event stream">
+            <Link className="panel-link" to={`/events#${operationalLogsId}`}>
+              View Middleware and Gateway logs
+            </Link>
             <CapabilityMessage
               status={unavailableCaps?.systemEvents?.status}
               reason={unavailableCaps?.systemEvents?.reason}
