@@ -1,6 +1,6 @@
 # Dashboard feature server handoff
 
-The Windows stage needs two capabilities through the existing Public Gateway. Add non-issuing reconciliation recovery for invoices and credit notes and add bounded operational log reads. Zoho Books links and onboarding run entirely in the Dashboard.
+The Windows stage needs non-issuing reconciliation recovery, bounded process log reads, and operational email detection and delivery history through the existing Public Gateway. Zoho Books links, theming and onboarding run entirely in the Dashboard.
 
 ## Existing contracts and implementations
 
@@ -85,7 +85,7 @@ Example unstructured entry after normalization, using synthetic data.
 }
 ```
 
-Use 400 `INVALID_QUERY` for invalid query or cursor, and 503 `LOGS_UNAVAILABLE` when approved sources are unavailable. The viewer also handles 404, 405, 501 and an unconfigured Gateway as unavailable. Response validation rejects malformed data with a contract error. Return an empty page only for a successful read with no matches. Redact credentials, headers, connection strings, tax identifiers, and unrestricted provider payloads before serialization. Expose sanitized stacks and structured details when available. The server owns source selection and never accepts a file path or command.
+Use 400 `INVALID_QUERY` for invalid query or cursor, and 503 `LOGS_UNAVAILABLE` when approved sources are unavailable. The viewer shows its unavailable state for 404, 501, or `LOGS_UNAVAILABLE`. Other failures appear in its load error state. Response validation rejects malformed data with a contract error. Return an empty page only for a successful read with no matches. Redact credentials, headers, connection strings, tax identifiers, and unrestricted provider payloads before serialization. Expose sanitized stacks and structured details when available. The server owns source selection and never accepts a file path or command.
 
 ## Dashboard files and verification boundaries
 
@@ -94,3 +94,19 @@ Use 400 `INVALID_QUERY` for invalid query or cursor, and 503 `LOGS_UNAVAILABLE` 
 - Zoho Books links use organization `941141787` on `books.zoho.com` with the original Zoho document ID. The organization-scoped browser format is `/app/941141787#/invoices/{invoiceId}` or `/app/941141787#/creditnotes/{creditNoteId}`. The [Zoho regional domain mapping](https://www.zoho.com/books/api/v4/introduction/) and [Zoho's organization-scoped app link example](https://help.zoho.com/portal/es/community/topic/customer-payment-alerts-in-zoho-cliq) support the origin and organization-scoped shell. The [invoice browser link](https://help.zoho.com/portal/en/community/topic/please-add-organisation-id-to-invoice-link-and-switch-to-proper-organisation) and [credit-note record link example](https://github.com/TheWorkflowAcademy/Advanced-Item-Tracking-in-Zoho-Analytics/blob/master/inventory_records.sql#L824) show the module fragments. The actual tenant and its authenticated URLs still need confirmation.
 - The tour records completion or dismissal in versioned, email-scoped local storage for the current browser/device. Replay is available in the user menu. It requires no Windows changes.
 - The proposed Gateway routes, runtime log formats/source locations, and safe automatic lookup coverage still need verification on Windows. Synthetic test responses only exercise Dashboard behavior. No live recovery, fiscalization, or Windows changes were made.
+
+## Proposed operational email history
+
+The browser uses `GET /api/dashboard?dashboardResource=operational-incidents&page=1&pageSize=8` through the existing authenticated BFF. The BFF forwards the fixed `GET /api/dashboard/operational-incidents` route with the existing Dashboard read credential and request ID. No request body. Middleware owns an approved incident history projection. The Public Gateway needs a read-only forwarding rule and preserves the query and safe status codes. The BFF uses the existing eight-second timeout and 1 MiB response limit. The existing bell loads history on demand.
+
+The query accepts integer `page` 1–100 and `pageSize` 1–20, defaulting to 1 and 8. HTTP 200 returns `{ page, pageSize, total, items }` with a persisted total and strictly validated incident records. HTTP 400 indicates invalid query, and 503 `OPERATIONAL_INCIDENTS_UNAVAILABLE` indicates that the history capability cannot supply a read. Normal authentication failures and Gateway error handling use the existing boundary. The [operational email specification](dashboard-operational-email.md) defines the exact item schema, incident correlation, recipients, bounded retry and deduplication semantics, HTML and plain-text template fields, and Windows fixture acceptance cases.
+
+Windows detects abandoned open receipts using authoritative G03 state and operation ownership, and detects fiscalization failures from persisted transitions. Detection and delivery run outside the Dashboard and neither touches receipt closure nor blocks fiscal operations. Windows must verify an existing mail transport and a private eligible-account source. The Dashboard exposes delivery counts and statuses through the existing read scope.
+
+## Requests execution detail investigation
+
+The existing Gateway reads are `GET /api/dashboard/invoices/{requestId}` and `GET /api/dashboard/credit-notes/{requestId}`. The Dashboard adds server-side field path and type diagnostics without exposing values. The deployed frontend contains the prior snapshot correction. Anonymous 401 responses prevent identifying the failing authenticated upstream shape or confirming the production BFF validator revision. No new Requests endpoint or verified Windows DTO change has been established. Use the [read-only Requests procedure](dashboard-requests-502-investigation.md) to identify the mismatch before altering the contract.
+
+## Overview aggregates
+
+The existing `GET /api/dashboard/overview?createdFrom=...&createdTo=...` supplies grouped persisted fiscalization counts. Point-in-time services use `GET /api/dashboard/services`. See the [Overview metric verification report](dashboard-overview-metrics.md) for sources, date semantics, and unsupported aggregates. The Dashboard features here do not depend on speculative Overview endpoints.

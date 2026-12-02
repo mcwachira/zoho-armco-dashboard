@@ -1,0 +1,33 @@
+# Requests detail contract investigation
+
+The reported production error remains unverified from an authenticated session. The reported response message identifies the BFF's schema-validation branch, assuming it came from this implementation. The failing field and exact production DTO remain unknown.
+
+## Request path and evidence
+
+| Stage                                | Invoice                                              | Credit note                                              |
+| ------------------------------------ | ---------------------------------------------------- | -------------------------------------------------------- |
+| Requests drawer and query            | `RecordDrawer` → `useDashboardInvoiceDetailQuery`    | `RecordDrawer` → `useDashboardCreditNoteDetailQuery`     |
+| Same-origin browser GET              | `/api/dashboard/invoice?id={requestId}`              | `/api/dashboard/credit-note?id={requestId}`              |
+| Existing Vercel rewrite              | `/api/dashboard?dashboardResource=invoice`           | `/api/dashboard?dashboardResource=credit-note`           |
+| BFF and Public Gateway GET           | `/api/dashboard/invoices/{requestId}`                | `/api/dashboard/credit-notes/{requestId}`                |
+| Validator shared by BFF and frontend | `dashboardInvoiceDetailSchema`                       | `dashboardCreditNoteDetailSchema`                        |
+| Independent source document GET      | `/api/dashboard/documents/invoices/{zohoDocumentId}` | `/api/dashboard/documents/credit-notes/{zohoDocumentId}` |
+
+`api/dashboard.ts` resolves the rewrite and `api/_lib/dashboard-contracts.ts` selects the Zod validator from `src/features/api/schemas.ts`. The BFF also verifies response request ID and document type before returning the DTO. The separate `request` selector is gated, and legacy operation types do not validate these routes. Invoice detail carries snapshot metadata (`present`, `valid`, `version`, `snapshotId`), device attempts, nullable evidence, nullable eTIMS and writeback detail, and a persisted timeline. Credit-note detail carries its own line snapshot, execution and device evidence, nullable evidence and writeback detail, and persisted diagnostic references. The drawer derives the credit-note timeline from dates in returned records.
+
+Commits `8a68792` and `101fbf5` updated the shared invoice validator correctly. The former aligned the snapshot projection and removed the `manualReview` requirement. The latter aligned the snapshot version with the numeric DTO. An unauthenticated GET of the exact incident URL returned HTTP 401 with `{"error":"unauthorized"}`. The configured Public Gateway detail GET also returned HTTP 401 anonymously. The production Requests page referenced `assets/index-DAS1-PE8.js`, and its SHA-256 matched the local baseline build (`ce3fe361efbecc71e41a552c2223eaf245da17c3460c3c26898c8e618924c4a1`). That verifies the corrected frontend artifact. Confirm the BFF build revision separately in the existing Vercel deployment metadata. The local sibling Middleware checkout (`5ec96fb`) lacks the deployed Dashboard detail controller. The available source and anonymous results therefore establish neither the failing field nor a required Windows code change.
+
+## Local corrections
+
+- Both detail types request the original source document independently using the returned Zoho document ID. Source loading and retrieval errors stay within the source-document section and preserve execution attempts, existing receipt evidence, transmission, reconciliation, writeback and timeline sections.
+- The BFF records `dashboard_request_detail_contract_diagnostic` for invalid details with the validator, path template, trusted correlation ID and up to 12 field issues. Each issue includes the field path, expected type or validation rule, and actual type, including missing and null. The HTTP response preserves the existing public error and correlation ID. Payload values, raw unknown property names and headers are excluded from the diagnostic.
+- The previous failing assertion expected field diagnostics in the public 502 response while the BFF intentionally withheld them. The revised tests require a 502, verify the mismatch in server-only diagnostics and check that neither the public body nor the diagnostic contains the invalid field value. The successful test cases are synthetic. Required fields remain validated and the production schema remains strict pending actual upstream evidence.
+
+## Read-only production follow-up
+
+1. In Vercel Runtime Logs, find the reported correlation ID `9f9ff5f3-f915-49f7-938a-68b158197559` or search by request URL and time. Compare the deployed source revision to `101fbf5`. Existing deployments may have only the old `dashboard_invoice_request_snapshot_contract_diagnostic`. After the diagnostic update is deployed, an authorized operator can reopen the same request and search the runtime logs by its returned correlation ID for `dashboard_request_detail_contract_diagnostic`.
+2. On Windows, compare the running Public Gateway allowlist and the deployed Middleware detail handler to the [existing source inventory procedure](CURRENT-GATEWAY-INTEGRATION.md#server-inspection-handoff). Use the existing authorized read-only service context to make exactly one GET to `/api/dashboard/invoices/4cfc3fc6-fa17-4e5f-ac1f-7e1f0cf6214a`. Prefer the Public Gateway path used by Vercel. Record the HTTP status, response content type and correlation ID. If diagnosing a Gateway transformation, compare with the exact corresponding Middleware route from the running mapping using the existing loopback authorization context.
+3. For a 2xx response, hold the JSON in the approved server process and apply the exact corresponding validator from the Dashboard revision via `safeParse`. Report only each changed field path, expected/actual JSON type or missing/null status, and the deployment revision. For `unrecognized_keys`, compare known keys with the deployed safe DTO source before sharing field names, since arbitrary payload keys can contain customer data. For non-2xx, report the status and sanitized error code. Keep session cookies, credentials, raw responses, and customer/provider values out of logs, transcripts and tickets.
+4. Translate the confirmed shape into a minimal redacted or synthetic regression fixture. Update the existing validator only for the confirmed variation, then rerun the BFF and browser tests and repeat the authorized GET. Keep the existing endpoint, credential and request-ID routing.
+
+This investigation made no changes to the Windows server, Gateway configuration or production deployment and performed no fiscal operations.
