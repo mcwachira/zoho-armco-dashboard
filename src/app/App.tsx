@@ -75,6 +75,7 @@ import { refreshIntervalMs } from '@/lib/config'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { CommandPalette } from '@/components/layout/CommandPalette'
 import { NotificationCenter } from '@/components/layout/NotificationCenter'
+import { DashboardTour, type DashboardTourControls } from '@/features/onboarding/DashboardTour'
 import { DemoDataProvider, useDemoData, type DemoData } from '@/mocks/demo-data-context'
 import type { GlobalDateRange } from '@/types/dashboard'
 import {
@@ -240,6 +241,9 @@ function Shell() {
   const [mobileNav, setMobileNav] = useState(false)
   const sidebarCollapsed = collapsed && !mobileNav
   const [userOpen, setUserOpen] = useState(false)
+  const tourRef = useRef<DashboardTourControls>(null)
+  const tourEmail =
+    auth.sessionState === 'active' && loc.pathname !== '/login' ? auth.user?.email : undefined
   const [loggingOut, setLoggingOut] = useState(false)
   const [refreshed, setRefreshed] = useState<Date | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -521,6 +525,17 @@ function Shell() {
                   <strong>{auth.user?.name ?? 'Guest operator'}</strong>
                   <small>{auth.user?.email ?? 'No active session'}</small>
                   <hr />
+                  {tourEmail && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserOpen(false)
+                        tourRef.current?.start()
+                      }}
+                    >
+                      <CircleHelp size={14} /> Start Dashboard Tour
+                    </button>
+                  )}
                   <button type="button" disabled={loggingOut} onClick={() => void logout()}>
                     <LogOut size={14} /> Sign out
                   </button>
@@ -648,6 +663,7 @@ function Shell() {
           </footer>
         </main>
       </div>
+      {tourEmail && <DashboardTour key={tourEmail} email={tourEmail} ref={tourRef} />}
       <Toaster theme="dark" position="bottom-right" richColors />
     </div>
   )
