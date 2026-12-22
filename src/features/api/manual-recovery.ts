@@ -48,16 +48,16 @@ export function invalidateRecoveryQueries(queryClient: QueryClient) {
 
 export function recoveryAction(request: RecoveryRequest) {
   if (!request.requestId || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(request.requestId)) return
-  if (request.confirmedReceiptEvidence) {
-    const writeback = normalize(request.writebackStatus)
-    if (writeback && ['pending', 'failed', 'outcome_unknown', 'not_attempted'].includes(writeback))
-      return 'writeback'
-    return
-  }
   if (
     [request.fiscalizationStatus, request.reconciliationStatus].some(
       (status) => normalize(status) === 'reconciliation_required',
     )
   )
     return 'reconcile'
+  if (request.confirmedReceiptEvidence) {
+    const writeback = normalize(request.writebackStatus)
+    if (writeback && ['pending', 'failed', 'outcome_unknown', 'not_attempted'].includes(writeback))
+      return 'writeback'
+    return
+  }
 }

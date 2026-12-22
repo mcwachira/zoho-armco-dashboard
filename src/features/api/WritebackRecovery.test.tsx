@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
+import { MemoryRouter } from 'react-router-dom'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -9,15 +10,26 @@ const authState = vi.hoisted(() => ({ role: 'admin' as string | undefined }))
 const recoveryApi = vi.hoisted(() => ({
   get: vi.fn(),
   retry: vi.fn(),
+  incidentRead: vi.fn(),
 }))
 vi.mock('@/lib/auth/AuthProvider', () => ({ useAuth: () => ({ user: { role: authState.role } }) }))
 vi.mock('@/lib/api/client', () => ({
   apiMode: 'api',
   getWritebackRecovery: recoveryApi.get,
   retryWritebackRecovery: recoveryApi.retry,
+  getJson: recoveryApi.incidentRead,
+  ApiError: class ApiError extends Error {
+    status?: number
+    code?: string
+  },
 }))
 
 import { WritebackRecovery } from './WritebackRecovery'
+import { OperationalIncidentHistory } from './OperationalIncidentHistory'
+import {
+  historicalIncidentWithoutDiagnosticEvidence,
+  legacyInvoiceFailureIncident,
+} from './__fixtures__/phase-3a-operational-incidents.dashboard'
 
 const clients: QueryClient[] = []
 const failed = (requestId: string) => ({
@@ -120,6 +132,106 @@ describe('request-specific Zoho writeback recovery', () => {
     resolveRetry({ ...failed('invoice-request-34'), status: 'in_progress' })
     await screen.findByText('in progress')
     expect(screen.queryByRole('button', { name: 'Retry Zoho Writeback' })).not.toBeInTheDocument()
+  })
+
+  it('keeps writeback retry eligibility unchanged across absent, open, resolved, projected-malformed and unavailable incident history', async () => {
+    const incidentStates = [
+      'unresolved',
+      'resolved',
+      'malformed-optional-projected-to-legacy',
+      'endpoint-unavailable',
+    ] as const
+    type IncidentState = (typeof incidentStates)[number] | 'empty'
+
+    async function retryVisible(
+      kind: 'invoice' | 'credit-note',
+      requestId: string,
+      writebackStatus: 'failed' | 'succeeded',
+      state: IncidentState,
+    ) {
+      cleanup()
+      recoveryApi.get.mockReset()
+      recoveryApi.retry.mockReset()
+      recoveryApi.incidentRead.mockReset()
+      recoveryApi.get.mockResolvedValue({ ...failed(requestId), status: writebackStatus })
+      if (state === 'endpoint-unavailable')
+        recoveryApi.incidentRead.mockRejectedValue(new Error('synthetic unavailable'))
+      else {
+        const incident =
+          state === 'unresolved'
+            ? {
+                ...legacyInvoiceFailureIncident,
+                status: 'open' as const,
+                document: {
+                  ...legacyInvoiceFailureIncident.document,
+                  type: kind === 'invoice' ? ('invoice' as const) : ('credit_note' as const),
+                  requestId,
+                },
+              }
+            : state === 'resolved'
+              ? {
+                  ...historicalIncidentWithoutDiagnosticEvidence,
+                  document: {
+                    ...historicalIncidentWithoutDiagnosticEvidence.document,
+                    type: kind === 'invoice' ? ('invoice' as const) : ('credit_note' as const),
+                    requestId,
+                  },
+                }
+              : {
+                  ...historicalIncidentWithoutDiagnosticEvidence,
+                  status: 'open' as const,
+                  document: {
+                    ...historicalIncidentWithoutDiagnosticEvidence.document,
+                    type: kind === 'invoice' ? ('invoice' as const) : ('credit_note' as const),
+                    requestId,
+                  },
+                }
+        recoveryApi.incidentRead.mockResolvedValue({
+          page: 1,
+          pageSize: 8,
+          total: state === 'empty' ? 0 : 1,
+          items: state === 'empty' ? [] : [incident],
+        })
+      }
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      clients.push(client)
+      render(
+        <QueryClientProvider client={client}>
+          <MemoryRouter>
+            <OperationalIncidentHistory onNavigate={vi.fn()} />
+            <WritebackRecovery kind={kind} requestId={requestId} />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+      await screen.findByText(writebackStatus)
+      if (state === 'endpoint-unavailable') await screen.findByRole('alert')
+      else if (state === 'empty') await screen.findByText('No incidents recorded on this page.')
+      else await screen.findByText(/Fiscalization failed/)
+      const visible = screen.queryByRole('button', { name: 'Retry Zoho Writeback' }) !== null
+      expect(recoveryApi.retry).not.toHaveBeenCalled()
+      return visible
+    }
+
+    for (const kind of ['invoice', 'credit-note'] as const) {
+      const requestId = `same-${kind}-request-50`
+      const eligibleWithoutIncident = await retryVisible(kind, requestId, 'failed', 'empty')
+      expect(eligibleWithoutIncident).toBe(true)
+      for (const state of incidentStates) {
+        expect(
+          await retryVisible(kind, requestId, 'failed', state),
+          `${kind} eligible: ${state}`,
+        ).toBe(eligibleWithoutIncident)
+      }
+
+      const ineligibleWithoutIncident = await retryVisible(kind, requestId, 'succeeded', 'empty')
+      expect(ineligibleWithoutIncident).toBe(false)
+      for (const state of incidentStates) {
+        expect(
+          await retryVisible(kind, requestId, 'succeeded', state),
+          `${kind} ineligible: ${state}`,
+        ).toBe(ineligibleWithoutIncident)
+      }
+    }
   })
 
   it.each(['succeeded', 'in_progress'] as const)(
