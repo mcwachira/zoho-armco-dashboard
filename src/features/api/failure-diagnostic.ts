@@ -91,6 +91,8 @@ export const safeFailureDiagnosticSchema = z.strictObject({
   reconciliationState: z
     .enum([
       'PENDING',
+      'NOT_REQUIRED',
+      'CONFLICT',
       'MATCH',
       'MISMATCH',
       'MISSING_CU_RECEIPT_NUMBER',
@@ -101,7 +103,16 @@ export const safeFailureDiagnosticSchema = z.strictObject({
     ])
     .optional(),
   writebackState: z
-    .enum(['not_attempted', 'pending', 'in_progress', 'succeeded', 'failed', 'outcome_unknown'])
+    .enum([
+      'NOT_STARTED',
+      'SUCCEEDED',
+      'not_attempted',
+      'pending',
+      'in_progress',
+      'succeeded',
+      'failed',
+      'outcome_unknown',
+    ])
     .optional(),
   evidence: z
     .strictObject({

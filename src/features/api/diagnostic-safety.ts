@@ -21,6 +21,27 @@ export function safeDiagnosticText(value: string): string {
     : value
 }
 
+/**
+ * PRE_EXECUTION_BLOCKED is emitted with Middleware-generated, bounded plan
+ * diagnostics (at most 12 code/field/message entries). Keep that message only
+ * for this stable code and only when it is already free of sensitive markers.
+ */
+export function safePreExecutionBlockerMessage(code: unknown, value: unknown): string | undefined {
+  if (
+    typeof code !== 'string' ||
+    code.trim().toLowerCase() !== 'pre_execution_blocked' ||
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    value.length > 8192 ||
+    [...value].some((character) => {
+      const code = character.charCodeAt(0)
+      return code <= 0x1f || code === 0x7f
+    })
+  )
+    return undefined
+  return safeDiagnosticText(value) === value ? value : undefined
+}
+
 /** Keep only the explicitly approved recorded ZFPLabServer message forms. */
 export function safeRecordedFiscalizationMessage(value: unknown): string | undefined {
   if (typeof value !== 'string' || value.length > 500) return undefined
@@ -56,6 +77,7 @@ export function safeFiscalizationErrorCategory(value: unknown): string | undefin
     'fiscal_evidence',
     'reconciliation',
     'writeback',
+    'pre_execution_blocked',
     'unknown',
   ])
   return categories.has(normalized) || /^device_rejection_\d{1,4}$/.test(normalized)
