@@ -3,7 +3,7 @@ import '@testing-library/jest-dom/vitest'
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   mockOverview,
   mockManualReview,
@@ -18,6 +18,13 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.resetModules()
+})
+
+let ApiOverviewComponent: typeof import('./ApiOperationalPages').ApiOverview | undefined
+beforeEach(async () => {
+  vi.stubEnv('DEV', false)
+  vi.stubEnv('VITE_DATA_MODE', 'api')
+  ApiOverviewComponent = (await import('./ApiOperationalPages')).ApiOverview
 })
 
 function json(body: unknown, status = 200) {
@@ -50,11 +57,11 @@ async function mountOverview(
     return json({ page: 1, pageSize: 25, total: 0, items: [] })
   })
   vi.stubGlobal('fetch', fetch)
-  const { ApiOverview } = await import('./ApiOperationalPages')
+  if (!ApiOverviewComponent) throw new Error('ApiOverview was not initialized in test setup')
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[route]}>
-        <ApiOverview range={range} />
+        <ApiOverviewComponent range={range} />
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -156,7 +163,7 @@ describe('Overview date requests and existing response presentation', () => {
       }, range)
       const card = (await screen.findByText('FISCALIZATION REQUESTS')).closest('.stat-card')!
       expect(within(card as HTMLElement).getByText('15')).toBeInTheDocument()
-      expect(screen.getByText(from.slice(0, 10) + ' – 2026-11-18')).toBeInTheDocument()
+      expect(screen.getByText(from.slice(0, 10) + ' to 2026-11-18')).toBeInTheDocument()
       const calls = fetch.mock.calls.filter(([path]) => path.startsWith('/api/dashboard/overview?'))
       expect(calls).toHaveLength(1)
       const url = new URL(calls[0]![0], 'https://dashboard.test')
@@ -181,7 +188,7 @@ describe('Overview date requests and existing response presentation', () => {
       json(mockOverview('2026-11-01T00:00:00.000+03:00', '2026-11-18T23:59:59.999+03:00')),
     )
     expect(await screen.findByText('FISCALIZATION REQUESTS')).toBeInTheDocument()
-    expect(screen.getByText('2026-11-01 – 2026-11-18')).toBeInTheDocument()
+    expect(screen.getByText('2026-11-01 to 2026-11-18')).toBeInTheDocument()
   }, 15_000)
 
   it('surfaces a gateway HTTP 400 with its existing safe code and request ID', async () => {

@@ -36,9 +36,6 @@ export function ApiSystemHealth({ view = 'health' }: { view?: 'health' | 'monito
     <>
       <div className="page-heading">
         <div>
-          <span className="eyebrow">
-            {view === 'monitoring' ? 'OPERATIONS CONTROL ROOM' : 'MONITORING'}
-          </span>
           <h1>{view === 'monitoring' ? 'Monitoring' : 'System health'}</h1>
           <p>
             Limited middleware dependency observations and process metrics returned through the
@@ -69,7 +66,7 @@ export function ApiSystemHealth({ view = 'health' }: { view?: 'health' | 'monito
               : ' These are the last successful observations, not continuous connectivity checks.'}
         </div>
       )}
-      <div className="api-dashboard-grid">
+      <div className="health-dependencies">
         {services && (
           <>
             <Dependency
@@ -162,7 +159,7 @@ export function ApiSystemHealth({ view = 'health' }: { view?: 'health' | 'monito
                 </strong>
               </div>
             </div>
-            <div className="table-scroll">
+            <div className="table-scroll" role="region" aria-label="Metric counts" tabIndex={0}>
               <table className="data-table api-data-table">
                 <caption>Recorded process counters</caption>
                 <thead>
@@ -187,7 +184,12 @@ export function ApiSystemHealth({ view = 'health' }: { view?: 'health' | 'monito
                 zero.
               </p>
             )}
-            <div className="table-scroll">
+            <div
+              className="table-scroll"
+              role="region"
+              aria-label="Duration observations"
+              tabIndex={0}
+            >
               <table className="data-table api-data-table">
                 <caption>HTTP duration histogram · cumulative observations</caption>
                 <thead>
@@ -206,7 +208,7 @@ export function ApiSystemHealth({ view = 'health' }: { view?: 'health' | 'monito
                 </tbody>
               </table>
             </div>
-            <div className="table-scroll">
+            <div className="table-scroll" role="region" aria-label="Worker status" tabIndex={0}>
               <table className="data-table api-data-table">
                 <caption>Background workers · execution observations, not queue depth</caption>
                 <thead>

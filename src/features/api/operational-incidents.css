@@ -1,13 +1,12 @@
+/* Hallmark · ZohoArmco · brand · app · full redesign · fiscal request ledger */
 .incident-history {
   display: grid;
-  gap: 0.5rem;
-  padding: 0.75rem;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
   border-top: 1px solid var(--border);
-  max-height: min(19rem, 45dvh);
-  overflow: auto;
-  overscroll-behavior: contain;
+  min-width: 0;
   color: var(--text);
-  font-size: 0.8rem;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 .incident-history-header,
@@ -15,22 +14,22 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--space-xs);
 }
 .incident-history-header {
   justify-content: space-between;
 }
 .incident-history h3,
 .incident-history strong {
-  font-weight: 650;
+  font-weight: 600;
 }
 .incident-record {
-  border: 1px solid var(--border);
-  border-radius: 0.5rem;
-  padding: 0.5rem;
+  border-top: 1px solid var(--border);
+  padding: var(--space-xs);
 }
 .incident-record summary {
   cursor: pointer;
+  padding-block: var(--space-xs);
 }
 .incident-record summary strong {
   display: inline;
@@ -43,8 +42,8 @@
 .incident-record dl {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
-  gap: 0.25rem 0.5rem;
-  margin-block: 0.5rem;
+  gap: var(--space-2xs) var(--space-xs);
+  margin-block: var(--space-xs);
 }
 .incident-record dt {
   color: var(--muted);
@@ -57,4 +56,49 @@
   max-height: calc(100dvh - 6rem);
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+.incident-record[open] {
+  background: var(--surface-2);
+}
+.incident-section + .incident-section {
+  border-top: 1px solid var(--border);
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
+}
+.incident-section h4 {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.incident-section dd {
+  min-width: 0;
+}
+.incident-record summary time {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+}
+.incident-record dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.incident-actions a {
+  padding-block: var(--space-xs);
+}
+@media (width < 30rem) {
+  .incident-record dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .incident-record dd {
+    margin-bottom: var(--space-xs);
+  }
+}
+@media (pointer: coarse) {
+  .incident-history :is(button, .incident-actions a) {
+    min-height: 48px;
+    align-items: center;
+  }
+  .incident-history .incident-actions a {
+    display: inline-flex;
+  }
 }

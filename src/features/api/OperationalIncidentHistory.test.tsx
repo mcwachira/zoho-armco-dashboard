@@ -5,6 +5,16 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  creditNoteFailureIncident,
+  deviceLevelStuckReceiptIncident,
+  enrichedInvoiceFailureIncident,
+  explicitNullDiagnosticEvidenceIncident,
+  historicalIncidentWithoutDiagnosticEvidence,
+  legacyInvoiceFailureIncident,
+  uncertainCreditNoteIncident,
+  uncertainInvoiceIncident,
+} from './__fixtures__/phase-3a-operational-incidents.dashboard'
 import { operationalIncidentsPage, type OperationalIncident } from './notification-contracts'
 
 const detectedAt = '2026-12-02T10:00:00Z'
@@ -13,7 +23,7 @@ const stuckReceipt: OperationalIncident = {
   type: 'stuck_receipt',
   status: 'open',
   detectedAt,
-  device: 'Tremol G03',
+  device: 'a'.repeat(64),
   receiptOpen: true,
   delivery: { status: 'pending' },
 }
@@ -30,7 +40,7 @@ const invoiceFailure: OperationalIncident = {
     requestId: 'request-invoice-fixture',
   },
   attemptNumber: 2,
-  errorCode: 'FIXTURE_FAILURE',
+  errorCode: 'device_rejection',
   delivery: {
     status: 'failed',
     recipientCount: 3,
@@ -88,7 +98,7 @@ describe('operational email history', () => {
     const stuck = await screen.findByText('Fiscal receipt remains open')
     const stuckRecord = stuck.closest('details')!
     await userEvent.click(stuck)
-    expect(within(stuckRecord).getByText('Tremol G03')).toBeVisible()
+    expect(within(stuckRecord).getByText('a'.repeat(64))).toBeVisible()
     expect(within(stuckRecord).queryByRole('link')).not.toBeInTheDocument()
 
     const invoice = screen.getByText('Invoice INV-FIXTURE')
@@ -109,11 +119,316 @@ describe('operational email history', () => {
     const creditNote = screen.getByText('Credit note CN-FIXTURE')
     await userEvent.click(creditNote)
     expect(within(creditNote.closest('details')!).getByText(/Email sent/)).toBeVisible()
+    expect(
+      within(creditNote.closest('details')!).getByRole('link', { name: 'Open in Books' }),
+    ).toHaveAttribute('href', 'https://books.zoho.com/app/941141787#/creditnotes/9000000000000002')
     expect(fetcher).toHaveBeenCalledOnce()
     expect(fetcher.mock.calls[0]?.[0]).toBe(
       '/api/dashboard?dashboardResource=operational-incidents&page=1&pageSize=8',
     )
     expect(fetcher.mock.calls[0]?.[1]?.method).toBe('GET')
+  })
+
+  it('shows attempt evidence, independent confidence and uncertain fiscal outcome without implying non-issuance', async () => {
+    const enrichedPage = {
+      page: 1,
+      pageSize: 8,
+      total: 2,
+      items: [uncertainInvoiceIncident, creditNoteFailureIncident],
+    }
+    await mountHistory(
+      vi.fn<typeof fetch>().mockImplementation(async () => Response.json(enrichedPage)),
+    )
+
+    const invoiceSummary = (await screen.findAllByText('Fiscalization outcome uncertain'))[0]!
+    await userEvent.click(invoiceSummary)
+    const record = invoiceSummary.closest('details')!
+    expect(within(record).getByText('Evidence confidence')).toBeVisible()
+    expect(within(record).getByText('Cause confidence')).toBeVisible()
+    expect(within(record).getByText('Confirmed')).toBeVisible()
+    expect(within(record).getAllByText('Unknown').length).toBeGreaterThan(0)
+    expect(within(record).getByText(/issuance and non-issuance are not established/)).toBeVisible()
+    expect(within(record).getByText(/do not retry an uncertain fiscalization/)).toBeVisible()
+    expect(within(record).getByRole('link', { name: 'Execution details' })).toHaveAttribute(
+      'href',
+      '/requests?kind=invoice&id=request-fixture-1',
+    )
+    expect(within(record).queryByText(/PIN|VAT|HS code/i)).not.toBeInTheDocument()
+
+    const creditNote = screen.getByText('Credit note CN-SYNTH-1')
+    await userEvent.click(creditNote)
+    const creditRecord = creditNote.closest('details')!
+    expect(within(creditRecord).getByText('Original invoice')).toBeVisible()
+    expect(within(creditRecord).getByText('INV-SYNTH-0')).toBeVisible()
+    expect(within(creditRecord).getByRole('link', { name: 'Execution details' })).toHaveAttribute(
+      'href',
+      '/requests?kind=credit_note&id=request-cn-fixture-1',
+    )
+  })
+
+  it('never presents incident, request, document, attempt, correlation or device identity as a receipt identifier', async () => {
+    const invoice = {
+      ...uncertainInvoiceIncident,
+      id: 'INCIDENT-ID-SENTINEL-29-INVOICE',
+      correlationId: 'CORRELATION-ID-SENTINEL-29-INVOICE',
+      attemptNumber: 7,
+      document: {
+        ...uncertainInvoiceIncident.document,
+        number: 'DOCUMENT-NUMBER-SENTINEL-29-INVOICE',
+        requestId: 'REQUEST-ID-SENTINEL-29-INVOICE',
+        zohoDocumentId: '9000000000000029',
+      },
+      diagnosticEvidence: {
+        ...uncertainInvoiceIncident.diagnosticEvidence,
+        attemptNumber: 7,
+        attemptId: 'ATTEMPT-ID-SENTINEL-29-INVOICE',
+      },
+    }
+    const creditNote = {
+      ...uncertainCreditNoteIncident,
+      id: 'INCIDENT-ID-SENTINEL-29-CREDIT-NOTE',
+      correlationId: 'CORRELATION-ID-SENTINEL-29-CREDIT-NOTE',
+      attemptNumber: 8,
+      document: {
+        ...uncertainCreditNoteIncident.document,
+        number: 'DOCUMENT-NUMBER-SENTINEL-29-CREDIT-NOTE',
+        requestId: 'REQUEST-ID-SENTINEL-29-CREDIT-NOTE',
+        zohoDocumentId: '9000000000000030',
+      },
+      diagnosticEvidence: {
+        ...uncertainCreditNoteIncident.diagnosticEvidence,
+        attemptNumber: 8,
+        attemptId: 'ATTEMPT-ID-SENTINEL-29-CREDIT-NOTE',
+      },
+    }
+    const historicalWithoutEvidence = {
+      ...historicalIncidentWithoutDiagnosticEvidence,
+      id: 'INCIDENT-ID-SENTINEL-29-HISTORICAL',
+      correlationId: 'CORRELATION-ID-SENTINEL-29-HISTORICAL',
+      document: {
+        ...historicalIncidentWithoutDiagnosticEvidence.document!,
+        number: 'DOCUMENT-NUMBER-SENTINEL-29-HISTORICAL',
+        requestId: 'REQUEST-ID-SENTINEL-29-HISTORICAL',
+        zohoDocumentId: '9000000000000031',
+      },
+    }
+    const explicitNullEvidence = {
+      ...explicitNullDiagnosticEvidenceIncident,
+      id: 'INCIDENT-ID-SENTINEL-29-NULL',
+      correlationId: 'CORRELATION-ID-SENTINEL-29-NULL',
+      document: {
+        ...explicitNullDiagnosticEvidenceIncident.document!,
+        number: 'DOCUMENT-NUMBER-SENTINEL-29-NULL',
+        requestId: 'REQUEST-ID-SENTINEL-29-NULL',
+        zohoDocumentId: '9000000000000032',
+      },
+    }
+    const deviceIncident = {
+      ...deviceLevelStuckReceiptIncident,
+      id: 'INCIDENT-ID-SENTINEL-29-DEVICE',
+      correlationId: 'CORRELATION-ID-SENTINEL-29-DEVICE',
+      device: 'd'.repeat(64),
+    }
+    const cases = [
+      {
+        incident: invoice,
+        title: 'Fiscalization outcome uncertain',
+        identifiers: [
+          ['Request ID', 'REQUEST-ID-SENTINEL-29-INVOICE'],
+          ['Zoho document ID', '9000000000000029'],
+          ['Attempt ID', 'ATTEMPT-ID-SENTINEL-29-INVOICE'],
+          ['Attempt', '7'],
+        ] as const,
+        documentNumber: 'DOCUMENT-NUMBER-SENTINEL-29-INVOICE',
+      },
+      {
+        incident: creditNote,
+        title: 'Fiscalization outcome uncertain',
+        identifiers: [
+          ['Request ID', 'REQUEST-ID-SENTINEL-29-CREDIT-NOTE'],
+          ['Zoho document ID', '9000000000000030'],
+          ['Attempt ID', 'ATTEMPT-ID-SENTINEL-29-CREDIT-NOTE'],
+          ['Attempt', '8'],
+        ] as const,
+        documentNumber: 'DOCUMENT-NUMBER-SENTINEL-29-CREDIT-NOTE',
+      },
+      {
+        incident: historicalWithoutEvidence,
+        title: 'Fiscalization failed',
+        identifiers: [
+          ['Request ID', 'REQUEST-ID-SENTINEL-29-HISTORICAL'],
+          ['Zoho document ID', '9000000000000031'],
+        ] as const,
+        documentNumber: 'DOCUMENT-NUMBER-SENTINEL-29-HISTORICAL',
+      },
+      {
+        incident: explicitNullEvidence,
+        title: 'Fiscalization failed',
+        identifiers: [
+          ['Request ID', 'REQUEST-ID-SENTINEL-29-NULL'],
+          ['Zoho document ID', '9000000000000032'],
+        ] as const,
+        documentNumber: 'DOCUMENT-NUMBER-SENTINEL-29-NULL',
+      },
+      {
+        incident: deviceIncident,
+        title: 'Fiscal receipt remains open',
+        identifiers: [['Device key', 'd'.repeat(64)]] as const,
+        documentNumber: undefined,
+      },
+    ]
+
+    for (const { incident, title, identifiers, documentNumber } of cases) {
+      cleanup()
+      await mountHistory(
+        vi
+          .fn<typeof fetch>()
+          .mockImplementation(async () =>
+            Response.json({ page: 1, pageSize: 8, total: 1, items: [incident] }),
+          ),
+      )
+      const summary = await screen.findByText(title)
+      await userEvent.click(summary)
+      const details = summary.closest('details')!
+      const record = within(details)
+      for (const [label, value] of identifiers) {
+        expect(record.getByText(label).nextElementSibling).toHaveTextContent(value)
+      }
+      if (documentNumber) expect(details.querySelector('summary')).toHaveTextContent(documentNumber)
+      expect(record.queryByText(/receipt\s*(?:id|number|identifier)/i)).not.toBeInTheDocument()
+      expect(details.querySelector('[data-receipt-id]')).toBeNull()
+    }
+  })
+
+  it('keeps incident identity and status when optional evidence is unavailable', async () => {
+    const legacyPage = {
+      page: 1,
+      pageSize: 8,
+      total: 2,
+      items: [legacyInvoiceFailureIncident, historicalIncidentWithoutDiagnosticEvidence],
+    }
+    await mountHistory(
+      vi.fn<typeof fetch>().mockImplementation(async () => Response.json(legacyPage)),
+    )
+    const title = (await screen.findAllByText('Fiscalization failed'))[0]!
+    await userEvent.click(title)
+    expect(title.closest('details')).toHaveTextContent('Technical detail is unavailable')
+    expect(title.closest('details')).toHaveTextContent('request-fixture-1')
+  })
+
+  it('preserves zero result codes and keeps email delivery separate from fiscal outcome', async () => {
+    const withZeroResult = {
+      ...enrichedInvoiceFailureIncident,
+      diagnosticEvidence: {
+        ...enrichedInvoiceFailureIncident.diagnosticEvidence,
+        deviceResultCode: 0,
+        fiscalOutcome: 'confirmed',
+        reconciliationState: 'not_required',
+        writebackState: 'failed',
+      },
+      delivery: { status: 'failed', error: 'Fixture email delivery issue' },
+    }
+    await mountHistory(
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () =>
+          Response.json({ page: 1, pageSize: 8, total: 1, items: [withZeroResult] }),
+        ),
+    )
+    const title = await screen.findByText('Fiscalization attempt failed')
+    await userEvent.click(title)
+    const record = title.closest('details')!
+    expect(within(record).getByText('0')).toBeVisible()
+    expect(within(record).getAllByText('Confirmed').length).toBeGreaterThan(0)
+    expect(within(record).getAllByText('Failed').length).toBeGreaterThan(0)
+    expect(within(record).getByRole('heading', { name: 'Email notification' })).toBeVisible()
+    expect(within(record).getByText('Fixture email delivery issue')).toBeVisible()
+  })
+
+  it('renders uncertain credit notes, suspected causes, required reconciliation and ambiguous result code 40', async () => {
+    const uncertainCreditNoteWithAmbiguousResult = {
+      ...uncertainCreditNoteIncident,
+      diagnosticEvidence: {
+        ...uncertainCreditNoteIncident.diagnosticEvidence,
+        evidenceConfidence: 'CONFIRMED' as const,
+        causeConfidence: 'SUSPECTED' as const,
+        deviceResultCode: 40,
+        fiscalOutcome: 'uncertain' as const,
+        reconciliationState: 'required' as const,
+        writebackState: 'failed' as const,
+      },
+    }
+    await mountHistory(
+      vi.fn<typeof fetch>().mockImplementation(async () =>
+        Response.json({
+          page: 1,
+          pageSize: 8,
+          total: 2,
+          items: [uncertainCreditNoteWithAmbiguousResult, creditNoteFailureIncident],
+        }),
+      ),
+    )
+    const summary = await screen.findByText('Fiscalization outcome uncertain')
+    await userEvent.click(summary)
+    const record = summary.closest('details')!
+    expect(record).toHaveTextContent('CN-SYNTH-1')
+    expect(within(record).getByText('Evidence confidence').nextElementSibling).toHaveTextContent(
+      'Confirmed',
+    )
+    expect(within(record).getByText('Cause confidence').nextElementSibling).toHaveTextContent(
+      'Suspected',
+    )
+    expect(within(record).getByText('40')).toBeVisible()
+    expect(within(record).getByText('Reconciliation').nextElementSibling).toHaveTextContent(
+      'Required',
+    )
+    expect(within(record).getByText('Zoho writeback').nextElementSibling).toHaveTextContent(
+      'Failed',
+    )
+    expect(within(record).getByText(/issuance and non-issuance are not established/)).toBeVisible()
+    expect(within(record).queryByText(/PIN|VAT|HS code/i)).not.toBeInTheDocument()
+    expect(
+      within(record).queryByRole('button', { name: /retry|reconcile|writeback|cancel/i }),
+    ).not.toBeInTheDocument()
+
+    const failedCreditNoteSummary = screen.getByText('Fiscalization attempt failed')
+    await userEvent.click(failedCreditNoteSummary)
+    const failedCreditNote = failedCreditNoteSummary.closest('details')!
+    expect(within(failedCreditNote).getByText('Original invoice')).toBeVisible()
+    expect(within(failedCreditNote).getByText('INV-SYNTH-0')).toBeVisible()
+  })
+
+  it('shows initial loading until the controlled response succeeds and does not refetch on focus', async () => {
+    let resolveResponse!: (response: Response) => void
+    const pending = new Promise<Response>((resolve) => {
+      resolveResponse = resolve
+    })
+    const fetcher = vi.fn<typeof fetch>().mockReturnValue(pending)
+    await mountHistory(fetcher)
+    expect(screen.getByRole('status')).toHaveTextContent('Loading operational incidents')
+    expect(screen.queryByText('No incidents recorded on this page.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+    resolveResponse(Response.json(page))
+    expect(await screen.findByText('Fiscal receipt remains open')).toBeVisible()
+    window.dispatchEvent(new Event('focus'))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(fetcher).toHaveBeenCalledOnce()
+  })
+
+  it('shows an error after a controlled initial request fails without showing an empty state first', async () => {
+    let rejectResponse!: (error: Error) => void
+    const pending = new Promise<Response>((_resolve, reject) => {
+      rejectResponse = reject
+    })
+    await mountHistory(vi.fn<typeof fetch>().mockReturnValue(pending))
+    expect(screen.getByRole('status')).toHaveTextContent('Loading operational incidents')
+    expect(screen.queryByText('No incidents recorded on this page.')).not.toBeInTheDocument()
+    rejectResponse(new Error('synthetic incident response unavailable'))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Operational incidents could not be loaded',
+    )
   })
 
   it('loads history pages on demand and distinguishes unavailable capability from empty history', async () => {
@@ -125,7 +440,7 @@ describe('operational email history', () => {
       )
     await mountHistory(fetcher)
     await userEvent.click(await screen.findByRole('button', { name: 'Next page' }))
-    expect(await screen.findByText('Operational email history is unavailable.')).toBeVisible()
+    expect(await screen.findByText('Operational incidents are unavailable.')).toBeVisible()
     expect(fetcher.mock.calls[1]?.[0]).toContain('page=2')
   })
 
@@ -135,7 +450,9 @@ describe('operational email history', () => {
       .mockImplementationOnce(async () => Response.json({}, { status: 500 }))
       .mockImplementationOnce(async () => Response.json({ ...page, total: 0, items: [] }))
     await mountHistory(fetcher)
-    expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Operational incidents could not be loaded',
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     await waitFor(() =>
       expect(screen.getByText('No incidents recorded on this page.')).toBeVisible(),

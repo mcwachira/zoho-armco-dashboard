@@ -115,7 +115,6 @@ export function G03Device() {
     <>
       <div className="page-heading api-page-heading">
         <div>
-          <span className="eyebrow">PHYSICAL FISCAL DEVICE</span>
           <h1>G03 Device</h1>
           <p>Receipt-state availability and passive middleware diagnostics.</p>
         </div>
@@ -128,7 +127,7 @@ export function G03Device() {
         </button>
       </div>
       <section
-        className="panel api-panel"
+        className="panel api-panel receipt-state-panel"
         aria-label="G03 current receipt state"
         aria-busy={query.isFetching}
       >
@@ -243,6 +242,16 @@ export function G03Device() {
             aria-describedby="g03-cancel-description"
             onKeyDown={(event) => {
               if (event.key === 'Escape' && !cancelling) setConfirming(false)
+              if (event.key === 'Tab') {
+                const actions = event.currentTarget.querySelectorAll('button:enabled')
+                const first = actions[0] as HTMLButtonElement | undefined
+                const last = actions[actions.length - 1] as HTMLButtonElement | undefined
+                if (event.shiftKey ? event.target === first : event.target === last) {
+                  event.preventDefault()
+                  if (event.shiftKey) last?.focus()
+                  else first?.focus()
+                }
+              }
             }}
           >
             <h2 id="g03-cancel-title">Cancel the open physical receipt?</h2>

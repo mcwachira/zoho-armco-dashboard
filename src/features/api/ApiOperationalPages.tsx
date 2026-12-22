@@ -3,17 +3,13 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertCircle,
   AlertTriangle,
-  CheckCircle2,
-  Clock3,
   ChevronLeft,
   ChevronRight,
   Clipboard,
   Download,
   ExternalLink,
-  FileCheck2,
   FileText,
   Filter,
-  Gauge,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -56,6 +52,7 @@ import type {
 } from './schemas'
 import { invoiceFiscalizationStatusSchema, creditNoteFiscalizationStateSchema } from './schemas'
 import { ApiOperationsHome, ApiWritebackOperations } from './ApiOperations'
+import { FailureDiagnostic } from './FailureDiagnostic'
 import { DocumentDetailView } from './DocumentDetailView'
 import { ZohoBooksLink } from './ZohoBooksLink'
 import { ManualReconciliation } from './ManualReconciliation'
@@ -119,12 +116,10 @@ function useDebounced<T>(value: T, delay = 300) {
 }
 
 function Heading({
-  eyebrow,
   title,
   description,
   action,
 }: {
-  eyebrow: string
   title: string
   description: string
   action?: React.ReactNode
@@ -132,14 +127,13 @@ function Heading({
   return (
     <div className="page-heading api-page-heading">
       <div>
-        <span className="eyebrow">{eyebrow}</span>
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
       {action}
       {localMockApiEnabled && (
         <div className="api-source-note api-demo-provenance" role="status">
-          DEMO DATA · Local fictional fixtures only. This is not live or persisted middleware data.
+          DEMO DATA. Local fictional fixtures only. This is not live or persisted middleware data.
         </div>
       )}
       {!localMockApiEnabled && (
@@ -163,10 +157,17 @@ function Availability({
   kind?: 'unavailable' | 'error' | 'loading' | 'empty'
   action?: () => void
 }) {
-  const Icon = kind === 'error' ? AlertCircle : kind === 'empty' ? Search : Unplug
+  const Icon =
+    kind === 'loading'
+      ? RefreshCw
+      : kind === 'error'
+        ? AlertCircle
+        : kind === 'empty'
+          ? Search
+          : Unplug
   return (
     <div className={`api-availability ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>
-      <Icon size={20} />
+      <Icon size={20} aria-hidden="true" />
       <strong>{title}</strong>
       <span>{description}</span>
       {action && (
@@ -249,12 +250,7 @@ function StatusBadge({
   value: string | null | undefined
   tone?: ReturnType<typeof statusBadgeTone>
 }) {
-  return (
-    <span className={`badge ${tone}`}>
-      <i />
-      {(value ?? 'unknown').replaceAll('_', ' ')}
-    </span>
-  )
+  return <span className={`badge ${tone}`}>{(value ?? 'unknown').replaceAll('_', ' ')}</span>
 }
 
 function Panel({
@@ -285,22 +281,21 @@ function Metric({
   label,
   value,
   foot,
-  icon: Icon,
   links,
 }: {
   label: string
   value: string | number
   foot: string
-  icon: typeof Gauge
   links?: { to: string; label: string }[]
 }) {
   return (
-    <div className="stat-card api-stat">
+    <div className="stat-card api-stat" role="group" aria-label={label}>
       <div className="stat-top">
         <span>{label}</span>
-        <Icon size={15} />
       </div>
-      <strong className="stat-value">{value}</strong>
+      <strong className="stat-value" data-quantity={typeof value === 'number' || undefined}>
+        {value}
+      </strong>
       <small>{foot}</small>
       {links && (
         <div className="api-metric-links">
@@ -366,7 +361,6 @@ export function ApiOverview({
       label={localMockApiEnabled ? 'DEMO · MANUAL REVIEW' : 'INVOICE MANUAL-REVIEW CASES'}
       value={manualReview.data?.total ?? (manualReview.isLoading ? 'Loading…' : 'Unavailable')}
       foot={`All-time persisted invoice cases${manualReview.isError && manualReview.data ? ' · Stale' : ''}`}
-      icon={AlertTriangle}
       links={[{ to: '/manual-review', label: 'Review cases' }]}
     />
   )
@@ -497,9 +491,13 @@ export function ApiOverview({
         </p>
       )}
       {recentRequests.length > 0 ? (
-        <div className="api-recent-list">
+        <div className="api-recent-list" role="list">
           {recentRequests.map((item) => (
-            <div className="api-recent-row" key={`${item.documentType}-${item.requestId}`}>
+            <div
+              className="api-recent-row"
+              role="listitem"
+              key={`${item.documentType}-${item.requestId}`}
+            >
               <span className="api-recent-type">
                 {item.documentType === 'invoice' ? 'Invoice' : 'Credit note'}
               </span>
@@ -507,7 +505,7 @@ export function ApiOverview({
                 <strong>{item.documentNumber ?? item.requestId}</strong>
                 <small>{item.requestId}</small>
                 {item.lastError && (
-                  <small title={item.lastError.message}>{item.lastError.code}</small>
+                  <small>Recorded error · detail omitted from this response.</small>
                 )}
               </span>
               <StatusBadge
@@ -539,7 +537,6 @@ export function ApiOverview({
   return (
     <>
       <Heading
-        eyebrow={view === 'monitoring' ? 'Operational monitoring' : 'Operational overview'}
         title={view === 'monitoring' ? 'Monitoring' : 'Overview'}
         description={
           localMockApiEnabled
@@ -573,30 +570,8 @@ export function ApiOverview({
       {overview?.availability === 'unavailable' && (
         <Availability title="Overview aggregation unavailable" description={overview.reason} />
       )}
-      <div className="stat-grid api-stat-grid">
-        <Metric
-          label="TOTAL ZOHO INVOICES"
-          value="Unavailable"
-          foot="Zoho register reads do not provide a reliable total"
-          icon={FileCheck2}
-          links={[{ to: '/invoices', label: 'Open invoice register' }]}
-        />
-        <Metric
-          label="TOTAL ZOHO CREDIT NOTES"
-          value="Unavailable"
-          foot="Zoho register reads do not provide a reliable total"
-          icon={FileCheck2}
-          links={[{ to: '/credit-notes', label: 'Open credit-note register' }]}
-        />
-      </div>
-      <div className="api-source-note api-metric-links">
-        <Link to="/operations">Persisted pending operations</Link>
-        <Link to="/events">Derived operational events</Link>
-        <Link to="/health">System health and telemetry</Link>
-      </div>
       {!available && healthPanel}
       {!available && dateSelection.valid && recentPanel}
-      {!available && <div className="stat-grid api-stat-grid">{manualReviewMetric}</div>}
       {available && metrics && (
         <>
           <div className="api-source-note">
@@ -605,54 +580,28 @@ export function ApiOverview({
               ? 'Counts are derived from fictional local invoice and credit-note fixtures. Receipt confirmation states are illustrative only. '
               : 'Counts are grouped from persisted invoice and credit-note requests. Receipt success uses confirmed evidence only. '}
             <span>
-              {overviewDateLabel(available.range.createdFrom)} –{' '}
-              {overviewDateLabel(available.range.createdTo)}
+              {[available.range.createdFrom, available.range.createdTo]
+                .map((date) => overviewDateLabel(date))
+                .join(' to ')}
             </span>
           </div>
-          <div className="stat-grid api-stat-grid">
-            <Metric
-              label="FISCALIZED INVOICES"
-              value={metrics.confirmedInvoices ?? 'Unavailable'}
-              foot="Invoice requests with persisted confirmed receipt evidence"
-              icon={FileCheck2}
-              links={[{ to: '/requests?kind=invoice', label: 'Invoice receipt evidence' }]}
-            />
-            <Metric
-              label="FISCALIZED CREDIT NOTES"
-              value={metrics.confirmedCreditNotes ?? 'Unavailable'}
-              foot="Credit-note requests with persisted confirmed receipt evidence"
-              icon={FileCheck2}
-              links={[{ to: '/requests?kind=credit_note', label: 'Credit-note receipt evidence' }]}
-            />
+          <div className="stat-grid api-stat-grid api-overview-totals">
             <Metric
               label="FISCALIZATION REQUESTS"
               value={metrics.requestTotal ?? 'Unavailable'}
               foot={`${available.metrics.invoices.totalRequests} invoice · ${available.metrics.creditNotes.totalRequests} credit-note requests`}
-              icon={FileCheck2}
-              links={[{ to: '/requests', label: 'View document requests' }]}
+              links={[{ to: '/requests', label: 'View requests' }]}
             />
             <Metric
               label="CONFIRMED RECEIPTS"
               value={metrics.confirmedReceipts ?? 'Unavailable'}
               foot={receiptRateDetail}
-              icon={CheckCircle2}
-              links={[{ to: '/requests', label: 'View receipt evidence' }]}
-            />
-            <Metric
-              label="COMPLETED EXECUTIONS"
-              value={metrics.completed ?? 'Unavailable'}
-              foot="Invoice Succeeded and credit-note COMPLETED request states"
-              icon={CheckCircle2}
-              links={[
-                { to: '/requests?kind=invoice&status=Succeeded', label: 'Invoices' },
-                { to: '/requests?kind=credit_note&status=COMPLETED', label: 'Credit notes' },
-              ]}
+              links={[{ to: '/requests', label: 'View evidence' }]}
             />
             <Metric
               label="FAILED EXECUTIONS"
               value={metrics.failed ?? 'Unavailable'}
               foot="Middleware-confirmed failed states"
-              icon={AlertTriangle}
               links={[
                 { to: '/requests?kind=invoice&status=Failed', label: 'Invoices' },
                 { to: '/requests?kind=credit_note&status=FAILED', label: 'Credit notes' },
@@ -662,7 +611,6 @@ export function ApiOverview({
               label="UNCERTAIN OUTCOMES"
               value={metrics.uncertain ?? 'Unavailable'}
               foot="Invoice OutcomeUnknown and credit-note RECONCILIATION_REQUIRED"
-              icon={ShieldAlert}
               links={[
                 { to: '/requests?kind=invoice&status=OutcomeUnknown', label: 'Invoices' },
                 {
@@ -671,80 +619,9 @@ export function ApiOverview({
                 },
               ]}
             />
-            <Metric
-              label="RECONCILIATION REQUIRED"
-              value={`${metrics.reconciliationInvoices ?? 'Unavailable'} / ${metrics.reconciliationCreditNotes ?? 'Unavailable'}`}
-              foot="Invoice reconciliation status / credit-note request state"
-              icon={ShieldAlert}
-              links={[
-                {
-                  to: '/requests?kind=invoice&reconciliationStatus=reconciliation_required',
-                  label: 'Invoices',
-                },
-                {
-                  to: '/requests?kind=credit_note&status=RECONCILIATION_REQUIRED',
-                  label: 'Credit notes',
-                },
-              ]}
-            />
-            <Metric
-              label="INVOICE TRANSMISSION CONFIRMED"
-              value={metrics.confirmedTransmission ?? 'Unavailable'}
-              foot={
-                metrics.pendingTransmission === null
-                  ? 'Transmission breakdown unavailable'
-                  : `${metrics.pendingTransmission} pending · ${metrics.unknownTransmission} unknown · Credit-note aggregates unavailable`
-              }
-              icon={FileCheck2}
-              links={[
-                {
-                  to: '/requests?kind=invoice&transmissionStatus=TRANSMISSION_CONFIRMED',
-                  label: 'View confirmed transmissions',
-                },
-              ]}
-            />
-            <Metric
-              label="WRITEBACK ISSUES"
-              value={metrics.writebackIssues ?? 'Unavailable'}
-              foot={
-                metrics.writebackIssues === null
-                  ? 'Writeback breakdown unavailable'
-                  : `${metrics.failedWritebacks} failed · ${metrics.unknownWritebacks} outcome unknown`
-              }
-              icon={RefreshCw}
-              links={[{ to: '/writeback', label: 'View writeback operations' }]}
-            />
-            <Metric
-              label={localMockApiEnabled ? 'DEMO · PENDING / IN PROGRESS' : 'PENDING / IN PROGRESS'}
-              value={metrics.pending ?? 'Unavailable'}
-              foot="Invoice and credit-note requests with pending or progress states"
-              icon={Clock3}
-              links={[
-                { to: '/requests?status=Pending', label: 'Pending invoices' },
-                { to: '/requests?status=InProgress', label: 'Active invoices' },
-              ]}
-            />
-            <Metric
-              label={localMockApiEnabled ? 'DEMO · WRITEBACK SUCCESS' : 'WRITEBACK SUCCESS'}
-              value={
-                metrics.writebackSuccessRate !== null
-                  ? `${metrics.writebackSuccessRate}%`
-                  : metrics.writebacksWithKnownResults === 0
-                    ? 'No known outcomes'
-                    : 'Unavailable'
-              }
-              foot={
-                metrics.writebacksWithKnownResults === null
-                  ? 'Writeback breakdown unavailable'
-                  : `${metrics.succeededWritebacks} succeeded / ${metrics.writebacksWithKnownResults} known outcomes · ${metrics.pendingWritebacks} pending or in progress`
-              }
-              icon={CheckCircle2}
-              links={[{ to: '/writeback', label: 'View writeback states' }]}
-            />
-            {manualReviewMetric}
           </div>
-          {recentPanel}
-          <div className="api-dashboard-grid">
+          <div className="api-dashboard-grid api-overview-activity">
+            {recentPanel}
             <Panel
               title="Confirmed receipts by document type"
               subtitle={
@@ -760,23 +637,42 @@ export function ApiOverview({
                 />
               )}
               {chartData && (
-                <div className="api-chart">
+                <div
+                  className="api-chart"
+                  role="group"
+                  aria-label={chartData
+                    .map(
+                      ({ name, Confirmed, Other }) =>
+                        `${name}, ${Confirmed} confirmed, ${Other} without confirmed receipt evidence`,
+                    )
+                    .join('. ')}
+                >
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData} margin={{ top: 8, right: 16, left: -18, bottom: 0 }}>
-                      <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
+                    <BarChart
+                      data={chartData}
+                      layout="vertical"
+                      barSize={24}
+                      margin={{ top: 0, right: 12, left: 0, bottom: 0 }}
+                    >
+                      <CartesianGrid stroke="var(--chart-grid)" horizontal={false} />
                       <XAxis
-                        dataKey="name"
-                        stroke="var(--chart-tick)"
-                        tickLine={false}
-                        axisLine={false}
-                      />
-                      <YAxis
+                        type="number"
                         allowDecimals={false}
                         stroke="var(--chart-tick)"
                         tickLine={false}
                         axisLine={false}
                       />
+                      <YAxis
+                        type="category"
+                        dataKey="name"
+                        width={90}
+                        stroke="var(--chart-tick)"
+                        tickLine={false}
+                        axisLine={false}
+                      />
                       <Tooltip
+                        cursor={{ fill: 'var(--surface-2)' }}
+                        itemStyle={{ color: 'var(--text)' }}
                         contentStyle={{
                           background: 'var(--surface-2)',
                           border: '1px solid var(--border)',
@@ -788,13 +684,13 @@ export function ApiOverview({
                         dataKey="Confirmed"
                         stackId="a"
                         fill="var(--chart-confirmed)"
-                        radius={[3, 3, 0, 0]}
+                        isAnimationActive={false}
                       />
                       <Bar
                         dataKey="Other"
                         stackId="a"
                         fill="var(--chart-other)"
-                        radius={[3, 3, 0, 0]}
+                        isAnimationActive={false}
                       />
                     </BarChart>
                   </ResponsiveContainer>
@@ -813,10 +709,124 @@ export function ApiOverview({
                 and writeback recovery counts are unavailable in the selected-range aggregate.
               </p>
             </Panel>
+          </div>
+          <div className="api-dashboard-grid">
+            <Panel title="Processing breakdown" className="api-breakdown">
+              <Metric
+                label="FISCALIZED INVOICES"
+                value={metrics.confirmedInvoices ?? 'Unavailable'}
+                foot="Invoice requests with persisted confirmed receipt evidence"
+                links={[{ to: '/requests?kind=invoice', label: 'Invoice receipt evidence' }]}
+              />
+              <Metric
+                label="FISCALIZED CREDIT NOTES"
+                value={metrics.confirmedCreditNotes ?? 'Unavailable'}
+                foot="Credit-note requests with persisted confirmed receipt evidence"
+                links={[
+                  { to: '/requests?kind=credit_note', label: 'Credit-note receipt evidence' },
+                ]}
+              />
+              <Metric
+                label="COMPLETED EXECUTIONS"
+                value={metrics.completed ?? 'Unavailable'}
+                foot="Invoice Succeeded and credit-note COMPLETED request states"
+                links={[
+                  { to: '/requests?kind=invoice&status=Succeeded', label: 'Invoices' },
+                  { to: '/requests?kind=credit_note&status=COMPLETED', label: 'Credit notes' },
+                ]}
+              />
+              <Metric
+                label={
+                  localMockApiEnabled ? 'DEMO · PENDING / IN PROGRESS' : 'PENDING / IN PROGRESS'
+                }
+                value={metrics.pending ?? 'Unavailable'}
+                foot="Invoice and credit-note requests with pending or progress states"
+                links={[
+                  { to: '/requests?status=Pending', label: 'Pending invoices' },
+                  { to: '/requests?status=InProgress', label: 'Active invoices' },
+                ]}
+              />
+              <Metric
+                label="RECONCILIATION REQUIRED"
+                value={`${metrics.reconciliationInvoices ?? 'Unavailable'} / ${metrics.reconciliationCreditNotes ?? 'Unavailable'}`}
+                foot="Invoice reconciliation status / credit-note request state"
+                links={[
+                  {
+                    to: '/requests?kind=invoice&reconciliationStatus=reconciliation_required',
+                    label: 'Invoices',
+                  },
+                  {
+                    to: '/requests?kind=credit_note&status=RECONCILIATION_REQUIRED',
+                    label: 'Credit notes',
+                  },
+                ]}
+              />
+              <Metric
+                label="INVOICE TRANSMISSION CONFIRMED"
+                value={metrics.confirmedTransmission ?? 'Unavailable'}
+                foot={
+                  metrics.pendingTransmission === null
+                    ? 'Transmission breakdown unavailable'
+                    : `${metrics.pendingTransmission} pending, ${metrics.unknownTransmission} unknown. Credit-note aggregates unavailable`
+                }
+                links={[
+                  {
+                    to: '/requests?kind=invoice&transmissionStatus=TRANSMISSION_CONFIRMED',
+                    label: 'View confirmed transmissions',
+                  },
+                ]}
+              />
+              <Metric
+                label="WRITEBACK ISSUES"
+                value={metrics.writebackIssues ?? 'Unavailable'}
+                foot={
+                  metrics.writebackIssues === null
+                    ? 'Writeback breakdown unavailable'
+                    : `${metrics.failedWritebacks} failed · ${metrics.unknownWritebacks} outcome unknown`
+                }
+                links={[{ to: '/writeback', label: 'View writeback operations' }]}
+              />
+              <Metric
+                label={localMockApiEnabled ? 'DEMO · WRITEBACK SUCCESS' : 'WRITEBACK SUCCESS'}
+                value={
+                  metrics.writebackSuccessRate !== null
+                    ? `${metrics.writebackSuccessRate}%`
+                    : metrics.writebacksWithKnownResults === 0
+                      ? 'No known outcomes'
+                      : 'Unavailable'
+                }
+                foot={
+                  metrics.writebacksWithKnownResults === null
+                    ? 'Writeback breakdown unavailable'
+                    : `${metrics.succeededWritebacks} succeeded / ${metrics.writebacksWithKnownResults} known outcomes · ${metrics.pendingWritebacks} pending or in progress`
+                }
+                links={[{ to: '/writeback', label: 'View writeback states' }]}
+              />
+            </Panel>
             {healthPanel}
           </div>
         </>
       )}
+      <div className="stat-grid api-stat-grid api-registers">
+        <Metric
+          label="TOTAL ZOHO INVOICES"
+          value="Unavailable"
+          foot="Zoho register reads do not provide a reliable total"
+          links={[{ to: '/invoices', label: 'Open invoice register' }]}
+        />
+        <Metric
+          label="TOTAL ZOHO CREDIT NOTES"
+          value="Unavailable"
+          foot="Zoho register reads do not provide a reliable total"
+          links={[{ to: '/credit-notes', label: 'Open credit-note register' }]}
+        />
+        {manualReviewMetric}
+      </div>
+      <nav className="api-source-note api-metric-links" aria-label="Related operations">
+        <Link to="/operations">Persisted pending operations</Link>
+        <Link to="/events">Derived operational events</Link>
+        <Link to="/health">System health and telemetry</Link>
+      </nav>
     </>
   )
 }
@@ -1023,7 +1033,6 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
   return (
     <>
       <Heading
-        eyebrow="Transaction operations"
         title="Fiscalization"
         description={
           localMockApiEnabled
@@ -1050,9 +1059,30 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
         className="api-table-panel"
       >
         <div className="api-toolbar">
-          <div className="api-tabs" role="tablist" aria-label="Document type">
+          <div
+            className="api-tabs"
+            role="tablist"
+            aria-label="Document type"
+            onKeyDown={(event) => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+              event.preventDefault()
+              const tabs = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+              const target =
+                event.key === 'Home'
+                  ? tabs[0]
+                  : event.key === 'End'
+                    ? tabs[1]
+                    : tabs[kind === 'invoice' ? 1 : 0]
+              target?.focus()
+              if (target?.getAttribute('aria-selected') === 'false') target.click()
+            }}
+          >
             <button
+              type="button"
               role="tab"
+              id="tab-invoice"
+              aria-controls="fiscalization-results"
+              tabIndex={kind === 'invoice' ? 0 : -1}
               aria-selected={kind === 'invoice'}
               className={kind === 'invoice' ? 'selected' : ''}
               onClick={() => {
@@ -1066,7 +1096,11 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
               Invoices
             </button>
             <button
+              type="button"
               role="tab"
+              id="tab-credit_note"
+              aria-controls="fiscalization-results"
+              tabIndex={kind === 'credit_note' ? 0 : -1}
               aria-selected={kind === 'credit_note'}
               className={kind === 'credit_note' ? 'selected' : ''}
               onClick={() => {
@@ -1090,7 +1124,9 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
             />
           </label>
           <label className="api-filter">
-            <Filter size={14} />
+            <span>
+              <Filter size={14} aria-hidden="true" /> Status
+            </span>
             <select
               aria-label="Fiscalization status"
               value={status}
@@ -1215,208 +1251,226 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
           </details>
           <button
             className="button secondary api-export"
-            onClick={() => downloadCsv('zohoamarco-fiscalization-page.csv', recordCsv(exportRows))}
+            onClick={() => downloadCsv('zohoarmco-fiscalization-page.csv', recordCsv(exportRows))}
             disabled={!exportRows.length}
           >
             <Download size={14} /> Export page
           </button>
         </div>
-        {kind === 'invoice' && transmission && (
-          <p className="api-note" role="status">
-            {localMockApiEnabled
-              ? 'This demo filter matches sample invoice transmission fields.'
-              : 'This filter matches the persisted invoice transmission status. Some legacy rows display a status derived from validated receipt evidence and may not match until the middleware exposes a normalized status filter.'}
-          </p>
-        )}
-        {current.isLoading || (current.isError && !current.data) ? (
-          <DataState
-            isLoading={current.isLoading}
-            isError={current.isError}
-            error={current.error}
-            refetch={current.refetch}
-          />
-        ) : (
-          <>
+        <div role="tabpanel" id="fiscalization-results" aria-labelledby={`tab-${kind}`}>
+          {kind === 'invoice' && transmission && (
+            <p className="api-note" role="status">
+              {localMockApiEnabled
+                ? 'This demo filter matches sample invoice transmission fields.'
+                : 'This filter matches the persisted invoice transmission status. Some legacy rows display a status derived from validated receipt evidence and may not match until the middleware exposes a normalized status filter.'}
+            </p>
+          )}
+          {current.isLoading || (current.isError && !current.data) ? (
             <DataState
-              isLoading={false}
+              isLoading={current.isLoading}
               isError={current.isError}
-              hasData={Boolean(current.data)}
               error={current.error}
               refetch={current.refetch}
             />
-            {rows?.length ? (
-              <>
-                <div className="table-wrap api-table-wrap">
-                  <table className="data-table api-data-table">
-                    <thead>
-                      <tr>
-                        {visibleColumns.document && <th>DOCUMENT</th>}
-                        {visibleColumns.zoho && <th>ZOHO ID / CUSTOMER</th>}
-                        {visibleColumns.amount && <th>AMOUNT</th>}
-                        {visibleColumns.fiscalization && <th>FISCALIZATION</th>}
-                        {visibleColumns.transmission && <th>TRANSMISSION</th>}
-                        {visibleColumns.receipt && <th>CU RECEIPT</th>}
-                        {visibleColumns.writeback && <th>ZOHO WRITEBACK</th>}
-                        {visibleColumns.attempts && <th>ATTEMPTS</th>}
-                        {visibleColumns.updated && <th>UPDATED</th>}
-                        <th>DETAIL</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((row) => (
-                        <tr
-                          key={row.requestId}
-                          className="api-click-row"
-                          onClick={() =>
-                            navigate(documentDetailRoute(row.documentType, row.zohoDocumentId))
-                          }
-                          tabIndex={0}
-                          onKeyDown={(event) =>
-                            event.key === 'Enter' &&
-                            navigate(documentDetailRoute(row.documentType, row.zohoDocumentId))
-                          }
-                        >
-                          {visibleColumns.document && (
-                            <td>
-                              <div className="books-document-actions">
-                                <Link
-                                  className="document-number"
-                                  to={`/${row.documentType === 'invoice' ? 'invoices' : 'credit-notes'}?${new URLSearchParams({ id: row.zohoDocumentId })}`}
-                                  onClick={(event) => event.stopPropagation()}
-                                  aria-label={`Open ${row.documentType === 'invoice' ? 'invoice' : 'credit note'} details for ${row.documentNumber ?? row.zohoDocumentId}`}
-                                >
-                                  {row.documentNumber ?? 'Number unavailable'}
-                                </Link>
-                                <ZohoBooksLink
-                                  kind={row.documentType}
-                                  zohoDocumentId={row.zohoDocumentId}
-                                />
-                              </div>
-                              <small>
-                                {row.documentType.replace('_', ' ')} · {row.requestId}
-                              </small>
-                            </td>
-                          )}
-                          {visibleColumns.zoho && (
-                            <td>
-                              <strong>{row.zohoDocumentId}</strong>
-                              <small>
-                                {row.customerName ??
-                                  (row.documentType === 'credit_note'
-                                    ? 'Customer not persisted'
-                                    : 'Customer unavailable')}
-                                {row.documentType === 'credit_note' &&
-                                row.originalInvoice.invoiceNumber
-                                  ? ` · against ${row.originalInvoice.invoiceNumber}`
-                                  : ''}
-                              </small>
-                            </td>
-                          )}
-                          {visibleColumns.amount && (
-                            <td className="amount">{formatAmount(row.amount, row.currency)}</td>
-                          )}
-                          {visibleColumns.fiscalization && (
-                            <td>
-                              <StatusBadge value={row.fiscalizationStatus} />
-                              <small>
-                                {row.confirmedReceiptEvidence
-                                  ? 'Receipt evidence persisted'
-                                  : 'No confirmed receipt evidence'}
-                              </small>
-                            </td>
-                          )}
-                          {visibleColumns.transmission && (
-                            <td>
-                              <StatusBadge value={row.transmissionStatus} />
-                            </td>
-                          )}
-                          {visibleColumns.receipt && (
-                            <td>
-                              {row.receiptNumber ?? (
-                                <span className="api-muted">Not confirmed</span>
-                              )}
-                            </td>
-                          )}
-                          {visibleColumns.writeback && (
-                            <td>
-                              <StatusBadge value={row.writebackStatus} />
-                            </td>
-                          )}
-                          {visibleColumns.attempts && <td>{row.attemptCount}</td>}
-                          {visibleColumns.updated && (
-                            <td>{new Date(row.updatedAt).toLocaleString()}</td>
-                          )}
-                          <td>
-                            <div className="fiscalization-row-actions">
-                              <Link
-                                to={`/requests?kind=${row.documentType}&id=${encodeURIComponent(row.requestId)}`}
-                                onClick={(event) => event.stopPropagation()}
-                                aria-label={`Open execution request ${row.requestId}`}
-                              >
-                                Execution
-                              </Link>
-                              {!visibleColumns.document && (
-                                <ZohoBooksLink
-                                  kind={row.documentType}
-                                  zohoDocumentId={row.zohoDocumentId}
-                                />
-                              )}
-                              <button
-                                className="icon-button"
-                                aria-label={`Open execution details for ${row.documentNumber ?? row.requestId}`}
-                                onClick={(event) => {
-                                  event.stopPropagation()
-                                  setSelected({ kind, id: row.requestId })
-                                }}
-                              >
-                                <ExternalLink size={14} />
-                              </button>
-                              <Link
-                                className="icon-button"
-                                title="View logs"
-                                aria-label={`View logs for ${row.documentNumber ?? row.requestId}`}
-                                onClick={(event) => event.stopPropagation()}
-                                onKeyDown={(event) => event.stopPropagation()}
-                                to={documentLogsPath({
-                                  requestId: row.requestId,
-                                  zohoDocumentId: row.zohoDocumentId,
-                                  documentType: row.documentType,
-                                  documentNumber: row.documentNumber,
-                                  correlationId:
-                                    'correlationId' in row ? row.correlationId : undefined,
-                                })}
-                              >
-                                <FileText size={14} />
-                              </Link>
-                              <ManualReconciliation request={row} linkWriteback />
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <Pagination
-                  page={page}
-                  pages={pages}
-                  pageSize={pageSize}
-                  total={total}
-                  onPage={setPage}
-                />
-              </>
-            ) : (
-              <Availability
-                kind="empty"
-                title="No matching requests"
-                description={
-                  localMockApiEnabled
-                    ? 'No local demo fixtures match the selected date range and filters.'
-                    : 'No persisted records match the selected date range and filters.'
-                }
+          ) : (
+            <>
+              <DataState
+                isLoading={false}
+                isError={current.isError}
+                hasData={Boolean(current.data)}
+                error={current.error}
+                refetch={current.refetch}
               />
-            )}
-          </>
-        )}
+              {rows?.length ? (
+                <>
+                  <div
+                    className="table-wrap api-table-wrap"
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Fiscalization history"
+                  >
+                    <table
+                      className="data-table api-data-table"
+                      aria-label="Fiscalization requests"
+                    >
+                      <thead>
+                        <tr>
+                          {visibleColumns.document && <th scope="col">Document</th>}
+                          {visibleColumns.zoho && <th scope="col">Zoho ID / customer</th>}
+                          {visibleColumns.amount && (
+                            <th scope="col" className="amount">
+                              Amount
+                            </th>
+                          )}
+                          {visibleColumns.fiscalization && <th scope="col">Fiscalization</th>}
+                          {visibleColumns.transmission && <th scope="col">Transmission</th>}
+                          {visibleColumns.receipt && <th scope="col">CU receipt</th>}
+                          {visibleColumns.writeback && (
+                            <th scope="col" aria-label="ZOHO WRITEBACK">
+                              Zoho writeback
+                            </th>
+                          )}
+                          {visibleColumns.attempts && <th scope="col">Attempts</th>}
+                          {visibleColumns.updated && <th scope="col">Updated</th>}
+                          <th scope="col">Detail</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((row) => (
+                          <tr
+                            key={row.requestId}
+                            className="api-click-row"
+                            onClick={() =>
+                              navigate(documentDetailRoute(row.documentType, row.zohoDocumentId))
+                            }
+                            tabIndex={0}
+                            onKeyDown={(event) =>
+                              event.key === 'Enter' &&
+                              navigate(documentDetailRoute(row.documentType, row.zohoDocumentId))
+                            }
+                          >
+                            {visibleColumns.document && (
+                              <td>
+                                <div className="books-document-actions">
+                                  <Link
+                                    className="document-number"
+                                    to={`/${row.documentType === 'invoice' ? 'invoices' : 'credit-notes'}?${new URLSearchParams({ id: row.zohoDocumentId })}`}
+                                    onClick={(event) => event.stopPropagation()}
+                                    aria-label={`Open ${row.documentType === 'invoice' ? 'invoice' : 'credit note'} details for ${row.documentNumber ?? row.zohoDocumentId}`}
+                                  >
+                                    {row.documentNumber ?? 'Number unavailable'}
+                                  </Link>
+                                  <ZohoBooksLink
+                                    kind={row.documentType}
+                                    zohoDocumentId={row.zohoDocumentId}
+                                  />
+                                </div>
+                                <small>
+                                  {row.documentType.replace('_', ' ')} · {row.requestId}
+                                </small>
+                              </td>
+                            )}
+                            {visibleColumns.zoho && (
+                              <td>
+                                <strong>{row.zohoDocumentId}</strong>
+                                <small>
+                                  {row.customerName ??
+                                    (row.documentType === 'credit_note'
+                                      ? 'Customer not persisted'
+                                      : 'Customer unavailable')}
+                                  {row.documentType === 'credit_note' &&
+                                  row.originalInvoice.invoiceNumber
+                                    ? ` · against ${row.originalInvoice.invoiceNumber}`
+                                    : ''}
+                                </small>
+                              </td>
+                            )}
+                            {visibleColumns.amount && (
+                              <td className="amount">{formatAmount(row.amount, row.currency)}</td>
+                            )}
+                            {visibleColumns.fiscalization && (
+                              <td>
+                                <StatusBadge value={row.fiscalizationStatus} />
+                                <small>
+                                  {row.confirmedReceiptEvidence
+                                    ? 'Receipt evidence persisted'
+                                    : 'No confirmed receipt evidence'}
+                                </small>
+                              </td>
+                            )}
+                            {visibleColumns.transmission && (
+                              <td>
+                                <StatusBadge value={row.transmissionStatus} />
+                              </td>
+                            )}
+                            {visibleColumns.receipt && (
+                              <td>
+                                {row.receiptNumber ?? (
+                                  <span className="api-muted">Not confirmed</span>
+                                )}
+                              </td>
+                            )}
+                            {visibleColumns.writeback && (
+                              <td>
+                                <StatusBadge value={row.writebackStatus} />
+                              </td>
+                            )}
+                            {visibleColumns.attempts && <td>{row.attemptCount}</td>}
+                            {visibleColumns.updated && (
+                              <td>{new Date(row.updatedAt).toLocaleString()}</td>
+                            )}
+                            <td>
+                              <div className="fiscalization-row-actions">
+                                <Link
+                                  to={`/requests?kind=${row.documentType}&id=${encodeURIComponent(row.requestId)}`}
+                                  onClick={(event) => event.stopPropagation()}
+                                  aria-label={`Open execution request ${row.requestId}`}
+                                >
+                                  Execution
+                                </Link>
+                                {!visibleColumns.document && (
+                                  <ZohoBooksLink
+                                    kind={row.documentType}
+                                    zohoDocumentId={row.zohoDocumentId}
+                                  />
+                                )}
+                                <button
+                                  className="icon-button"
+                                  aria-label={`Open execution details for ${row.documentNumber ?? row.requestId}`}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    setSelected({ kind, id: row.requestId })
+                                  }}
+                                >
+                                  <ExternalLink size={14} />
+                                </button>
+                                <Link
+                                  className="icon-button"
+                                  title="View logs"
+                                  aria-label={`View logs for ${row.documentNumber ?? row.requestId}`}
+                                  onClick={(event) => event.stopPropagation()}
+                                  onKeyDown={(event) => event.stopPropagation()}
+                                  to={documentLogsPath({
+                                    requestId: row.requestId,
+                                    zohoDocumentId: row.zohoDocumentId,
+                                    documentType: row.documentType,
+                                    documentNumber: row.documentNumber,
+                                    correlationId:
+                                      'correlationId' in row ? row.correlationId : undefined,
+                                  })}
+                                >
+                                  <FileText size={14} />
+                                </Link>
+                                <ManualReconciliation request={row} linkWriteback />
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination
+                    page={page}
+                    pages={pages}
+                    pageSize={pageSize}
+                    total={total}
+                    onPage={setPage}
+                  />
+                </>
+              ) : (
+                <Availability
+                  kind="empty"
+                  title="No matching requests"
+                  description={
+                    localMockApiEnabled
+                      ? 'No local demo fixtures match the selected date range and filters.'
+                      : 'No persisted records match the selected date range and filters.'
+                  }
+                />
+              )}
+            </>
+          )}
+        </div>
       </Panel>
       <AnimatePresence>
         {selected && <RecordDrawer selected={selected} onClose={() => setSelected(null)} />}
@@ -1446,7 +1500,7 @@ function Pagination({
   return (
     <div className="api-pagination">
       <span>
-        Showing {total ? ((page - 1) * pageSize + 1).toLocaleString() : 0}–
+        Showing {total ? ((page - 1) * pageSize + 1).toLocaleString() : 0} to{' '}
         {Math.min(page * pageSize, total).toLocaleString()} of {total.toLocaleString()}
       </span>
       <div>
@@ -1488,7 +1542,7 @@ function ManualReviewPagination({
   return (
     <div className="api-pagination">
       <span>
-        Page {page} · {itemCount} cases shown · total unavailable
+        Page {page}, {itemCount} cases shown. Total unavailable
       </span>
       <div>
         <button
@@ -1539,7 +1593,7 @@ export function RecordDrawer({
     request?.zohoDocumentId ?? '',
     Boolean(request?.zohoDocumentId),
   )
-  const dialogRef = useRef<HTMLElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const closeWithKeyboard = useEffectEvent(onClose)
   useEffect(() => {
     const dialog = dialogRef.current
@@ -1584,7 +1638,7 @@ export function RecordDrawer({
       exit={{ opacity: 0 }}
       onMouseDown={(event) => event.target === event.currentTarget && onClose()}
     >
-      <motion.aside
+      <motion.div
         ref={dialogRef}
         className="detail-drawer api-detail-drawer"
         role="dialog"
@@ -1597,24 +1651,26 @@ export function RecordDrawer({
       >
         <div className="drawer-head">
           <div>
-            <span className="eyebrow">
-              {localMockApiEnabled ? 'DEMO REQUEST DETAIL' : 'Persisted request detail'}
-            </span>
             <h2 id="api-record-title">{request?.documentNumber ?? selected.id}</h2>
+            <p>{localMockApiEnabled ? 'Demo request detail' : 'Persisted request detail'}</p>
           </div>
-          <button className="icon-button" onClick={onClose} aria-label="Close details">
+          <button
+            type="button"
+            className="icon-button"
+            onClick={onClose}
+            aria-label="Close details"
+          >
             <X size={17} />
           </button>
         </div>
         <div className="drawer-scroll">
           {request && (
-            <p className="api-note">
+            <nav className="api-drawer-links" aria-label="Request references">
               <Link
                 to={`/${selected.kind === 'invoice' ? 'invoices' : 'credit-notes'}?id=${encodeURIComponent(request.zohoDocumentId)}`}
               >
                 {selected.kind === 'invoice' ? 'Invoice Details' : 'Credit Note Details'}
               </Link>
-              {' · '}
               <Link
                 to={documentLogsPath({
                   requestId: request.requestId,
@@ -1630,7 +1686,7 @@ export function RecordDrawer({
                 View logs
               </Link>{' '}
               <ZohoBooksLink kind={selected.kind} zohoDocumentId={request.zohoDocumentId} />
-            </p>
+            </nav>
           )}
           {query.error instanceof ApiError && query.error.kind === 'disabled' ? (
             <Availability
@@ -1653,19 +1709,28 @@ export function RecordDrawer({
                 <StatusBadge value={request.writebackStatus} />
                 <div>
                   <span>Request ID</span>
-                  <button onClick={() => copy(request.requestId)}>
+                  <button
+                    type="button"
+                    aria-label={`Copy request ID ${request.requestId}`}
+                    onClick={() => copy(request.requestId)}
+                  >
                     <code>{request.requestId}</code>
                     <Clipboard size={13} />
                   </button>
                 </div>
                 <div>
                   <span>Zoho document</span>
-                  <button onClick={() => copy(request.zohoDocumentId)}>
+                  <button
+                    type="button"
+                    aria-label={`Copy Zoho document ID ${request.zohoDocumentId}`}
+                    onClick={() => copy(request.zohoDocumentId)}
+                  >
                     <code>{request.zohoDocumentId}</code>
                     <Clipboard size={13} />
                   </button>
                 </div>
               </div>
+              <ProcessingDiagnostics request={request} />
               <ManualReconciliation request={request} />
               <DetailSection title="Document & processing">
                 <DetailLine label="Type" value={selected.kind.replace('_', ' ')} />
@@ -1709,7 +1774,6 @@ export function RecordDrawer({
                   <p role="status">Source {documentLabel} details are not available.</p>
                 )}
               </DetailSection>
-              <ProcessingDiagnostics request={request} />
               {selected.kind === 'invoice' ? (
                 <InvoiceDetail request={request as NonNullable<typeof invoice.data>['request']} />
               ) : (
@@ -1746,10 +1810,20 @@ export function RecordDrawer({
                             : 'Not completed'
                         }
                       />
+                      <FailureDiagnostic
+                        diagnostic={attempt.failureDiagnostic}
+                        attemptNumber={attempt.attemptNumber}
+                      />
                       {'errorCode' in attempt ? (
                         <>
-                          <DetailLine label="Error code" value={attempt.errorCode ?? 'None'} />
-                          <DetailLine label="Error detail" value={attempt.errorMessage ?? 'None'} />
+                          <DetailLine
+                            label="Technical error detail"
+                            value={
+                              attempt.outcome === 'failed'
+                                ? 'Omitted from this response.'
+                                : 'Not reported.'
+                            }
+                          />
                           {attempt.receiptNumber && (
                             <DetailLine
                               label="Attempt receipt"
@@ -1761,15 +1835,18 @@ export function RecordDrawer({
                       ) : (
                         <>
                           <DetailLine
-                            label="Error category"
-                            value={attempt.errorCategory ?? 'None'}
+                            label="Technical error detail"
+                            value={
+                              attempt.status === 'FAILED'
+                                ? 'Omitted from this response.'
+                                : 'Not reported.'
+                            }
                           />
-                          <DetailLine label="Error detail" value={attempt.errorDetails ?? 'None'} />
                           {attempt.deviceEvidence.map((evidence, index) => (
                             <DetailLine
                               key={`${attempt.attemptNumber}-${index}`}
                               label={evidence.command ?? evidence.stage ?? 'G03 command'}
-                              value={`${evidence.status ?? 'unknown'}${evidence.errorCategory ? ` · ${evidence.errorCategory}` : ''}`}
+                              value={evidence.status ?? 'Outcome unavailable'}
                             />
                           ))}
                         </>
@@ -1784,15 +1861,15 @@ export function RecordDrawer({
                 <div className="api-error-evidence">
                   <AlertCircle size={15} />
                   <div>
-                    <strong>{request.lastError.code}</strong>
-                    <p>{request.lastError.message}</p>
+                    <strong>Recorded error</strong>
+                    <p>Unrestricted error text is omitted from this response.</p>
                   </div>
                 </div>
               )}
             </>
           )}
         </div>
-      </motion.aside>
+      </motion.div>
     </motion.div>
   )
 }
@@ -1802,23 +1879,20 @@ function ProcessingDiagnostics({
 }: {
   request: DashboardInvoiceDetail['request'] | DashboardCreditNoteDetail['request']
 }) {
-  const failedAttempt = [...request.attempts]
-    .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt))
-    .find((attempt) =>
-      'errorCode' in attempt
-        ? Boolean(attempt.errorCode || attempt.errorMessage)
-        : Boolean(attempt.errorCategory || attempt.errorDetails),
-    )
-  const errorCode = failedAttempt
-    ? 'errorCode' in failedAttempt
-      ? failedAttempt.errorCode
-      : failedAttempt.errorCategory
-    : request.lastError?.code
-  const errorMessage = failedAttempt
-    ? 'errorMessage' in failedAttempt
-      ? failedAttempt.errorMessage
-      : failedAttempt.errorDetails
-    : request.lastError?.message
+  // Keep historical errors in attempt history when the current execution succeeded.
+  const succeeded =
+    request.fiscalizationStatus === 'Succeeded' ||
+    request.fiscalizationStatus === 'COMPLETED' ||
+    request.fiscalizationStatus === 'FISCALIZED'
+  const failedAttempt = succeeded
+    ? undefined
+    : [...request.attempts]
+        .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt))
+        .find((attempt) =>
+          'outcome' in attempt
+            ? attempt.outcome === 'failed' || attempt.outcome === 'outcome_unknown'
+            : attempt.status === 'FAILED' || attempt.status === 'OUTCOME_UNKNOWN',
+        )
   const outcome = failedAttempt
     ? 'outcome' in failedAttempt
       ? failedAttempt.outcome
@@ -1829,19 +1903,36 @@ function ProcessingDiagnostics({
   return (
     <section className="api-detail-section" aria-label="Processing diagnostics">
       <h3>Processing diagnostics</h3>
+      <FailureDiagnostic diagnostic={request.failureDiagnostic} />
       <DetailLine
         label="Affected document"
         value={request.documentNumber ?? request.zohoDocumentId}
       />
       <DetailLine label="Fiscalization request" value={request.requestId} />
       <DetailLine label="Recorded processing state" value={request.fiscalizationStatus} />
+      {failedAttempt && <h4>Latest recorded attempt error</h4>}
+      <DetailLine
+        label="Latest error attempt number"
+        value={failedAttempt ? String(failedAttempt.attemptNumber) : 'Not reported'}
+      />
+      <DetailLine
+        label="Latest error attempt timestamp"
+        value={
+          failedAttempt
+            ? new Date(failedAttempt.completedAt ?? failedAttempt.startedAt).toLocaleString()
+            : 'Not reported'
+        }
+      />
       <DetailLine
         label="Latest stage with recorded error"
         value={failedAttempt?.stage ?? 'Not reported'}
       />
       <DetailLine label="Recorded attempt outcome" value={outcome ?? 'Not reported'} />
-      <DetailLine label="Error code / category" value={errorCode ?? 'None reported'} />
-      <DetailLine label="Error message" value={errorMessage ?? 'None reported'} />
+      <DetailLine
+        label="Technical error detail"
+        value={failedAttempt || request.lastError ? 'Omitted from this response.' : 'Not reported.'}
+      />
+      <h4>Persisted evidence</h4>
       <DetailLine
         label="Device contact"
         value={
@@ -1864,7 +1955,9 @@ function ProcessingDiagnostics({
       />
       <DetailLine
         label="Zoho writeback error"
-        value={request.writeback?.errorCategory ?? 'None reported'}
+        value={
+          request.writeback?.errorDetailOmitted ? 'Omitted from this response.' : 'Not reported.'
+        }
       />
       <p className="api-note">
         Processing states, unknown fiscalization outcomes and writeback failures do not establish
@@ -1882,17 +1975,44 @@ function InvoiceDetail({
 }) {
   return (
     <>
-      <DetailSection title="Persisted fiscalization snapshot metadata">
-        <DetailLine label="Snapshot present" value={request.snapshot.present ? 'Yes' : 'No'} />
-        <DetailLine label="Snapshot valid" value={request.snapshot.valid ? 'Yes' : 'No'} />
-        <DetailLine
-          label="Snapshot version"
-          value={
-            request.snapshot.version === null ? 'Unavailable' : String(request.snapshot.version)
-          }
-        />
-        <DetailLine label="Snapshot ID" value={request.snapshot.snapshotId ?? 'Unavailable'} />
-      </DetailSection>
+      {'invoice' in request.snapshot ? (
+        <DetailSection title="Zoho invoice source snapshot">
+          <DetailLine
+            label="Invoice number"
+            value={request.snapshot.invoice.invoiceNumber ?? 'Unavailable'}
+          />
+          <DetailLine label="Date" value={request.snapshot.invoice.date ?? 'Unavailable'} />
+          <DetailLine label="Currency" value={request.snapshot.invoice.currency ?? 'Unavailable'} />
+          <DetailLine label="Subtotal" value={request.snapshot.invoice.subtotal} />
+          <DetailLine label="Tax total" value={request.snapshot.invoice.taxTotal} />
+          <DetailLine label="Total" value={request.snapshot.invoice.total} />
+          <p className="api-muted">
+            Source line descriptions are omitted from this response; recorded quantities and amounts
+            are retained.
+          </p>
+          <SnapshotLines
+            ariaLabel="Invoice snapshot lines"
+            lines={request.snapshot.invoice.lines.map((line) => ({
+              name: 'Description omitted',
+              quantity: line.quantity,
+              rate: line.unitPrice,
+              total: line.lineTotal,
+            }))}
+          />
+        </DetailSection>
+      ) : (
+        <DetailSection title="Persisted fiscalization snapshot metadata">
+          <DetailLine label="Snapshot present" value={request.snapshot.present ? 'Yes' : 'No'} />
+          <DetailLine label="Snapshot valid" value={request.snapshot.valid ? 'Yes' : 'No'} />
+          <DetailLine
+            label="Snapshot version"
+            value={
+              request.snapshot.version === null ? 'Unavailable' : String(request.snapshot.version)
+            }
+          />
+          <DetailLine label="Snapshot ID" value={request.snapshot.snapshotId ?? 'Unavailable'} />
+        </DetailSection>
+      )}
       <DetailSection title="Confirmed receipt evidence">
         {request.evidence ? (
           <>
@@ -1960,7 +2080,7 @@ function InvoiceDetail({
         />
         <DetailLine
           label="Error category"
-          value={request.writeback?.errorCategory ?? 'None persisted'}
+          value={request.writeback?.errorCategory ? 'Omitted from this response.' : 'Not reported.'}
         />
         <WritebackRecovery kind="invoice" requestId={request.requestId} />
       </DetailSection>
@@ -1971,13 +2091,14 @@ function InvoiceDetail({
           value={request.etims ? String(request.etims.reconciliationRequired) : 'Unknown'}
         />
         {request.etims?.attempts.map((attempt) => (
-          <article
-            className="api-attempt-card"
-            key={`${attempt.attemptType}-${attempt.attemptNumber}`}
-          >
+          <article className="api-attempt-card" key={attempt.attemptNumber}>
             <h4>
-              {attempt.attemptType} attempt {attempt.attemptNumber}
+              {attempt.attemptType ? `${attempt.attemptType} ` : 'eTIMS '}attempt{' '}
+              {attempt.attemptNumber}
             </h4>
+            {attempt.outcome && (
+              <DetailLine label="eTIMS attempt outcome" value={attempt.outcome} />
+            )}
             <DetailLine label="Started" value={new Date(attempt.startedAt).toLocaleString()} />
             <DetailLine
               label="Completed"
@@ -1987,8 +2108,7 @@ function InvoiceDetail({
                   : 'Not completed'
               }
             />
-            <DetailLine label="Outcome" value={attempt.outcome ?? 'Unconfirmed'} />
-            <DetailLine label="Error category" value={attempt.errorCategory ?? 'None returned'} />
+            <DetailLine label="Additional attempt detail" value="Omitted from this response." />
           </article>
         ))}
       </DetailSection>
@@ -1999,14 +2119,18 @@ function InvoiceDetail({
         </span>
       </DetailSection>
       <DetailSection title="Request timeline">
-        <Timeline
-          items={request.timeline.map((event) => ({
-            at: event.timestamp,
-            title: event.event,
-            detail: event.status,
-            status: event.status,
-          }))}
-        />
+        {request.timeline.length ? (
+          <Timeline
+            items={request.timeline.map((event) => ({
+              at: event.timestamp,
+              title: event.event,
+              detail: event.status,
+              status: event.status,
+            }))}
+          />
+        ) : (
+          <p className="api-muted">No timeline events were included in this response.</p>
+        )}
       </DetailSection>
     </>
   )
@@ -2029,9 +2153,13 @@ function CreditNoteDetail({
         <DetailLine label="Subtotal" value={request.snapshot.subtotal ?? 'Unavailable'} />
         <DetailLine label="Tax total" value={request.snapshot.taxTotal ?? 'Unavailable'} />
         <DetailLine label="Total" value={request.snapshot.amount ?? 'Unavailable'} />
+        <p className="api-muted">
+          Source line descriptions are omitted from this response; recorded quantities and amounts
+          are retained.
+        </p>
         <SnapshotLines
           lines={request.snapshot.lines.map((line) => ({
-            name: line.name ?? 'Unnamed line',
+            name: 'Description omitted',
             quantity: line.quantity ?? '—',
             rate: line.rate ?? '—',
             total: line.lineAmount ?? '—',
@@ -2103,20 +2231,22 @@ function CreditNoteDetail({
         />
         <DetailLine
           label="Error category"
-          value={request.writeback?.errorCategory ?? 'None persisted'}
+          value={
+            request.writeback?.errorDetailOmitted ? 'Omitted from this response.' : 'Not reported.'
+          }
         />
         <WritebackRecovery kind="credit-note" requestId={request.requestId} />
       </DetailSection>
       <DetailSection title="Persisted diagnostics">
         {request.diagnostics.length ? (
           request.diagnostics.map((entry, index) => (
-            <div className="api-timeline-item" key={entry.id ?? index}>
+            <div className="api-timeline-item" key={index}>
               <time>
                 {entry.collectedAt
                   ? new Date(entry.collectedAt).toLocaleString()
                   : 'Timestamp unavailable'}
               </time>
-              <strong>{entry.kind ?? entry.classification ?? 'Diagnostic'}</strong>
+              <strong>Diagnostic record</strong>
               <span>
                 {entry.hasPersistedEvidence
                   ? 'Persisted evidence available'
@@ -2141,16 +2271,16 @@ function CreditNoteDetail({
               {
                 at: attempt.startedAt,
                 title: `Device attempt ${attempt.attemptNumber}${attempt.stage ? ` · ${attempt.stage}` : ''}`,
-                detail: attempt.errorCategory ?? attempt.errorDetails ?? attempt.status,
-                status: attempt.status,
+                detail: 'Unrestricted technical text omitted from this response.',
+                status: attempt.status ?? 'unknown',
               },
               ...(attempt.completedAt
                 ? [
                     {
                       at: attempt.completedAt,
                       title: `Device attempt ${attempt.attemptNumber} completed`,
-                      detail: attempt.errorCategory ?? attempt.errorDetails ?? attempt.status,
-                      status: attempt.status,
+                      detail: 'Unrestricted technical text omitted from this response.',
+                      status: attempt.status ?? 'unknown',
                     },
                   ]
                 : []),
@@ -2215,25 +2345,35 @@ function DetailLine({
 
 function SnapshotLines({
   lines,
+  ariaLabel = 'Credit-note snapshot lines',
 }: {
   lines: Array<{ name: string; quantity: string; rate: string; total: string }>
+  ariaLabel?: string
 }) {
   return (
-    <div className="api-snapshot-lines">
-      <div>
-        <strong>Line item</strong>
-        <strong>Qty</strong>
-        <strong>Rate</strong>
-        <strong>Total</strong>
-      </div>
-      {lines.map((line, index) => (
-        <div key={`${line.name}-${index}`}>
-          <span title={line.name}>{line.name}</span>
-          <span>{line.quantity}</span>
-          <span>{line.rate}</span>
-          <strong>{line.total}</strong>
-        </div>
-      ))}
+    <div className="api-snapshot-lines" tabIndex={0} role="region" aria-label={ariaLabel}>
+      <table aria-label={ariaLabel}>
+        <thead>
+          <tr>
+            <th scope="col">Line item</th>
+            <th scope="col">Qty</th>
+            <th scope="col">Rate</th>
+            <th scope="col">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((line, index) => (
+            <tr key={`${line.name}-${index}`}>
+              <td title={line.name}>{line.name}</td>
+              <td>{line.quantity}</td>
+              <td>{line.rate}</td>
+              <td>
+                <strong>{line.total}</strong>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
@@ -2268,7 +2408,6 @@ export function ApiDevice({ embedded = false }: { embedded?: boolean } = {}) {
     <>
       {!embedded && (
         <Heading
-          eyebrow="Infrastructure"
           title="G03 Device"
           description="Read-only endpoint diagnostics with device health and fiscal readiness kept explicitly separate."
         />
@@ -2425,7 +2564,6 @@ function LegacyApiWriteback({ range }: { range: GlobalDateRange }) {
   return (
     <>
       <Heading
-        eyebrow="Zoho Books integration"
         title="Writeback"
         description={
           localMockApiEnabled
@@ -2456,7 +2594,9 @@ function LegacyApiWriteback({ range }: { range: GlobalDateRange }) {
             />
           </label>
           <label className="api-filter">
-            <Filter size={14} />
+            <span>
+              <Filter size={14} aria-hidden="true" /> Status
+            </span>
             <select
               aria-label="Writeback status"
               value={status}
@@ -2489,7 +2629,7 @@ function LegacyApiWriteback({ range }: { range: GlobalDateRange }) {
           <button
             className="button secondary api-export"
             onClick={() =>
-              downloadCsv('zohoamarco-writeback-page.csv', recordCsv(records.map(({ row }) => row)))
+              downloadCsv('zohoarmco-writeback-page.csv', recordCsv(records.map(({ row }) => row)))
             }
             disabled={!records.length}
           >
@@ -2518,17 +2658,22 @@ function LegacyApiWriteback({ range }: { range: GlobalDateRange }) {
           <DataState isLoading isError={false} error={null} refetch={() => undefined} />
         )}
         {records.length ? (
-          <div className="table-wrap api-table-wrap">
-            <table className="data-table api-data-table">
+          <div
+            className="table-wrap api-table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label="Writeback history"
+          >
+            <table className="data-table api-data-table" aria-label="Writeback outcomes">
               <thead>
                 <tr>
-                  <th>DOCUMENT</th>
-                  <th>TYPE</th>
-                  <th>FISCALIZATION REQUEST</th>
-                  <th>WRITEBACK</th>
-                  <th>TRANSMISSION</th>
-                  <th>RECEIPT EVIDENCE</th>
-                  <th>UPDATED</th>
+                  <th scope="col">Document</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Fiscalization request</th>
+                  <th scope="col">Writeback</th>
+                  <th scope="col">Transmission</th>
+                  <th scope="col">Receipt evidence</th>
+                  <th scope="col">Updated</th>
                 </tr>
               </thead>
               <tbody>
@@ -2641,7 +2786,6 @@ function LegacyApiMonitoring() {
   return (
     <>
       <Heading
-        eyebrow="Operations control room"
         title="Monitoring"
         description={
           localMockApiEnabled
@@ -2831,7 +2975,6 @@ export function ApiSettings() {
   return (
     <>
       <Heading
-        eyebrow="Workspace configuration"
         title="Settings"
         description="Display-only connection, user session, and data refresh information."
       />

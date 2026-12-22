@@ -12,6 +12,7 @@ import {
   unknownReceipt,
   verifiedCancellation,
 } from './__fixtures__/g03-receipt-fixtures'
+import { deviceLevelStuckReceiptIncident } from './__fixtures__/phase-3a-operational-incidents.dashboard'
 import type { ReceiptState } from './device-contracts'
 
 const identity = vi.hoisted(() => ({ role: 'admin' as string | undefined }))
@@ -38,16 +39,53 @@ function json(body: unknown, status = 200) {
     headers: { 'Content-Type': 'application/json' },
   })
 }
-async function mount(observation: ReceiptState = openReceipt, warning = false) {
+type IncidentState = 'empty' | 'unresolved' | 'resolved' | 'malformed-projected' | 'unavailable'
+
+async function mount(
+  observation: ReceiptState = openReceipt,
+  warning = false,
+  incidentState?: IncidentState,
+) {
   const read = vi.fn(async () => json(observation))
   const post = vi.fn(async () => json(verifiedCancellation))
   const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
     if (path === '/api/device/g03/current-receipt' && options?.method === 'GET') return read()
     if (path === '/api/device/g03/cancel-receipt' && options?.method === 'POST') return post()
+    if (
+      path === '/api/dashboard?dashboardResource=operational-incidents&page=1&pageSize=8' &&
+      options?.method === 'GET' &&
+      incidentState
+    ) {
+      if (incidentState === 'unavailable')
+        return json({ code: 'SYNTHETIC_INCIDENT_UNAVAILABLE' }, 503)
+      const incident =
+        incidentState === 'unresolved'
+          ? { ...deviceLevelStuckReceiptIncident, device: 'a'.repeat(64), status: 'open' as const }
+          : incidentState === 'resolved'
+            ? {
+                ...deviceLevelStuckReceiptIncident,
+                device: 'a'.repeat(64),
+                status: 'resolved' as const,
+              }
+            : {
+                ...deviceLevelStuckReceiptIncident,
+                device: 'a'.repeat(64),
+                status: 'open' as const,
+                diagnosticEvidence: null,
+              }
+      return json({
+        page: 1,
+        pageSize: 8,
+        total: incidentState === 'empty' ? 0 : 1,
+        items: incidentState === 'empty' ? [] : [incident],
+      })
+    }
     throw new Error('Unexpected API path or method')
   })
   vi.stubGlobal('fetch', fetcher)
   const { G03Device, G03PreflightWarning } = await import('./G03Device')
+  const history = incidentState ? await import('./OperationalIncidentHistory') : undefined
+  const OperationalIncidentHistory = history?.OperationalIncidentHistory
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   clients.push(client)
   render(
@@ -55,6 +93,7 @@ async function mount(observation: ReceiptState = openReceipt, warning = false) {
       <MemoryRouter>
         <G03Device />
         {warning && <G03PreflightWarning />}
+        {OperationalIncidentHistory && <OperationalIncidentHistory onNavigate={vi.fn()} />}
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -63,6 +102,10 @@ async function mount(observation: ReceiptState = openReceipt, warning = false) {
       /READ_TIMEOUT:/,
     )
   else await screen.findByRole('heading', { name: 'Receipt state: ' + observation.state })
+  if (incidentState === 'unavailable')
+    await screen.findByText(/Operational incidents could not be loaded\./)
+  else if (incidentState === 'empty') await screen.findByText('No incidents recorded on this page.')
+  else if (incidentState) await screen.findByText('Fiscal receipt remains open')
   await waitFor(() => expect(client.getQueryState(['g03-receipt-state'])?.fetchStatus).toBe('idle'))
   return { read, post, fetcher, client }
 }
@@ -114,6 +157,30 @@ describe('G03 receipt monitoring with actual same-origin transport', () => {
       expect(post).not.toHaveBeenCalled()
     },
   )
+
+  it('keeps receipt cancellation eligibility unchanged across absent, open, resolved, projected-malformed and unavailable incident history', async () => {
+    const incidentStates: IncidentState[] = [
+      'empty',
+      'unresolved',
+      'resolved',
+      'malformed-projected',
+      'unavailable',
+    ]
+    for (const role of ['admin', 'operator', 'viewer'] as const) {
+      identity.role = role
+      for (const state of incidentStates) {
+        for (const observation of [openReceipt, closedReceipt]) {
+          cleanup()
+          const { post } = await mount(observation, false, state)
+          const cancel = screen.queryByRole('button', { name: 'Cancel Open Receipt' })
+          const eligible = role === 'admin' && observation.state === 'OPEN'
+          expect(Boolean(cancel), `${role} / ${state} / ${observation.state}`).toBe(eligible)
+          if (cancel) expect(cancel).toBeEnabled()
+          expect(post).not.toHaveBeenCalled()
+        }
+      }
+    }
+  })
 
   it('requires explicit administrator confirmation and reports verified cancellation', async () => {
     const user = userEvent.setup()

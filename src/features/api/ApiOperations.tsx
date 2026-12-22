@@ -137,7 +137,6 @@ function ApiManualReviewCollection() {
     <>
       <div className="page-heading">
         <div>
-          <span className="eyebrow">OPERATIONS</span>
           <h1>Manual review</h1>
           <p>Persisted invoice review cases, related attempts and recorded decisions.</p>
         </div>
@@ -240,7 +239,7 @@ function ManualReviewCard({
             Request <code>{item.requestId}</code>
           </small>
         </div>
-        <strong>{item.status}</strong>
+        <strong className="badge neutral">{item.status}</strong>
       </div>
       <p>
         Observed state: {item.observedState} · {new Date(item.createdAt).toLocaleString()}
@@ -272,7 +271,7 @@ function ManualReviewCaseDetail({
   onBack: () => void
 }) {
   return (
-    <section className="panel api-panel">
+    <section className="panel api-panel api-case-detail">
       <div className="api-source-note">
         <button className="button secondary" onClick={onBack}>
           Back to cases
@@ -287,7 +286,7 @@ function ManualReviewCaseDetail({
         <ErrorState error={error} retry={retry} />
       ) : reviewCase ? (
         <>
-          <div className="api-review-card">
+          <div className="api-case-summary">
             <div className="api-review-top">
               <div>
                 <strong>{reviewCase.reason ?? 'No reason recorded.'}</strong>
@@ -295,15 +294,15 @@ function ManualReviewCaseDetail({
                   Request <code>{reviewCase.requestId}</code>
                 </small>
               </div>
-              <strong>{reviewCase.status}</strong>
+              <strong className="badge neutral">{reviewCase.status}</strong>
             </div>
             <p>Observed state: {reviewCase.observedState}</p>
             <p>Operation: {reviewCase.operationId}</p>
-            <h3>Supporting attempts</h3>
+            <h2>Supporting attempts</h2>
             {reviewCase.supportingAttempts.length ? (
               reviewCase.supportingAttempts.map((attempt) => (
                 <article className="api-attempt-card" key={attempt.attemptNumber}>
-                  <h4>Attempt {attempt.attemptNumber}</h4>
+                  <h3>Attempt {attempt.attemptNumber}</h3>
                   <p>Outcome: {attempt.outcome ?? 'Unknown'}</p>
                   <p>Started: {new Date(attempt.startedAt).toLocaleString()}</p>
                   <p>
@@ -383,7 +382,6 @@ function ApiGenericOperationCollection({
     <>
       <div className="page-heading">
         <div>
-          <span className="eyebrow">OPERATIONS</span>
           <h1>{info.title}</h1>
           <p>{info.description}</p>
         </div>
@@ -473,9 +471,10 @@ function ApiGenericOperationCollection({
                     </time>
                     <strong>{event.eventType}</strong>
                     <span>{event.message}</span>
-                    <small>
-                      {event.documentType ?? 'Unknown document type'} ·{' '}
-                      {event.documentId ?? 'No document ID'} · {event.requestId ?? 'No request ID'}
+                    <small className="api-event-identifiers">
+                      <span>{event.documentType ?? 'Unknown document type'}</span>
+                      <span>{event.documentId ?? 'No document ID'}</span>
+                      <span>{event.requestId ?? 'No request ID'}</span>
                     </small>
                   </article>
                 ),
@@ -542,7 +541,6 @@ export function ApiWritebackOperations() {
     <>
       <div className="page-heading">
         <div>
-          <span className="eyebrow">ZOHO BOOKS</span>
           <h1>Zoho writeback operations</h1>
           <p>Durable writeback results, independent of fiscal receipt issuance.</p>
         </div>
@@ -619,7 +617,12 @@ export function ApiWritebackOperations() {
         {query.isError && <ErrorState error={query.error} retry={() => void query.refetch()} />}
         {data && (
           <>
-            <div className="table-scroll">
+            <div
+              className="table-scroll"
+              tabIndex={0}
+              role="region"
+              aria-label="Writeback operations table"
+            >
               <table className="data-table api-data-table">
                 <caption>Persisted Zoho writeback operations</caption>
                 <thead>
@@ -684,7 +687,9 @@ export function ApiWritebackOperations() {
                             'Unavailable'
                           )}
                         </td>
-                        <td>{row.status}</td>
+                        <td>
+                          <span className="badge neutral">{row.status}</span>
+                        </td>
                         <td>{row.errorCategory ?? 'None returned'}</td>
                         <td>{row.retryCount}</td>
                         <td>{row.providerExchangeCount}</td>
@@ -768,7 +773,7 @@ export function ApiOperationsHome({ children }: { children?: React.ReactNode }) 
   return (
     <>
       {children}
-      <div className="api-dashboard-grid">
+      <div className="api-dashboard-grid api-operation-links">
         {Object.entries(descriptions).map(([path, info]) => (
           <section className="panel api-panel" key={path}>
             <div className="panel-body">

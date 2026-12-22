@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { projectCreditNoteRequestDetail } from '../../../api/_lib/request-detail-evidence-projection'
 
 vi.mock('@/lib/auth/AuthProvider', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
 
@@ -48,6 +49,84 @@ const invoice = {
 const invoiceZohoId = '903000000000072368'
 
 describe('authenticated operational views', () => {
+  it('prominently shows persisted credit-note rejection details and failed-attempt timing', async () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DATA_MODE', 'api')
+    const { mockCreditNotes, mockCreditNoteDetails } = await import('./mock-api-fixtures')
+    const source = mockCreditNoteDetails[mockCreditNotes[1]!.requestId]!
+    const baseAttempt = source.request.attempts[0]!
+    const completedAt = '2026-12-01T14:07:00.000Z'
+    const request = {
+      ...source.request,
+      documentNumber: 'CN031182',
+      fiscalizationStatus: 'RECONCILIATION_REQUIRED',
+      attempts: [
+        {
+          ...baseAttempt,
+          attemptNumber: 3,
+          startedAt: '2026-12-01T14:06:00.000Z',
+          completedAt,
+          stage: 'CREDIT_NOTE_LINE',
+          status: 'FAILED',
+          errorCategory: 'device_rejection_40',
+          errorDetails: 'ZFPLabServer command failed with result code 40',
+          deviceEvidence: [],
+        },
+      ],
+      lastError: {
+        code: 'device_rejection_40',
+        message: 'ZFPLabServer command failed with result code 40',
+      },
+      confirmedReceiptEvidence: false,
+      evidence: null,
+      transmissionStatus: null,
+      writebackStatus: 'not_attempted',
+    }
+    const fetch = vi.fn(async (path: string) => {
+      if (path.includes('/credit-note?'))
+        return jsonResponse(projectCreditNoteRequestDetail({ request }))
+      return new Response('', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const { RecordDrawer } = await import('./ApiOperationalPages')
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter>
+          <RecordDrawer
+            selected={{ kind: 'credit_note', id: request.requestId }}
+            onClose={() => {}}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const diagnostics = await screen.findByRole('region', { name: 'Processing diagnostics' })
+    expect(within(diagnostics).getByText('CN031182')).toBeInTheDocument()
+    expect(within(diagnostics).getByText('RECONCILIATION_REQUIRED')).toBeInTheDocument()
+    expect(within(diagnostics).getByText('CREDIT_NOTE_LINE')).toBeInTheDocument()
+    expect(within(diagnostics).queryByText('device_rejection_40')).not.toBeInTheDocument()
+    expect(
+      within(diagnostics).queryByText('ZFPLabServer command failed with result code 40'),
+    ).not.toBeInTheDocument()
+    expect(
+      within(diagnostics).getByText('Technical error detail').nextElementSibling,
+    ).toHaveTextContent('Omitted from this response.')
+    expect(
+      within(diagnostics).getByText('Latest error attempt number').nextElementSibling,
+    ).toHaveTextContent('3')
+    expect(
+      within(diagnostics).getByText('Latest error attempt timestamp').nextElementSibling,
+    ).toHaveTextContent(new Date(completedAt).toLocaleString())
+    expect(
+      within(diagnostics).getByText('Fiscal receipt outcome').nextElementSibling,
+    ).toHaveTextContent('No confirmed fiscal receipt evidence')
+    expect(
+      within(diagnostics).getByText('Zoho writeback state').nextElementSibling,
+    ).toHaveTextContent('not_attempted')
+  }, 15_000)
+
   it('opens a filtered credit-note deep link and keeps writeback independent of fiscalization', async () => {
     vi.stubEnv('DEV', false)
     vi.stubEnv('VITE_DATA_MODE', 'api')
@@ -74,8 +153,8 @@ describe('authenticated operational views', () => {
           fiscalizationRequest: {
             requestId: note.requestId,
             status: note.fiscalizationStatus,
-            cuReceiptNumber: note.receiptNumber,
-            kraQrUrl: note.qrCode,
+            cuReceiptNumber: '0110162170000105405',
+            kraQrUrl: 'https://itax.kra.go.ke/receipt?invoiceNo=0110162170000105405',
             fiscalizedAt: note.fiscalizedAt,
           },
         })
@@ -133,7 +212,7 @@ describe('authenticated operational views', () => {
     ).toHaveAttribute('href', `/credit-notes?id=${note.zohoDocumentId}`)
     await userEvent.setup().click(within(row).getByText('FISCALIZED'))
     expect(await screen.findByRole('region', { name: 'Document information' })).toBeInTheDocument()
-    expect(screen.getAllByText(note.receiptNumber!).length).toBeGreaterThan(0)
+    expect(screen.getAllByText('0110162170000105405').length).toBeGreaterThan(0)
     expect(fetch).toHaveBeenCalledWith(
       `/api/dashboard/documents/credit-notes/${note.zohoDocumentId}`,
       expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
@@ -248,8 +327,8 @@ describe('authenticated operational views', () => {
           fiscalizationRequest: {
             requestId: invoice.requestId,
             status: invoice.fiscalizationStatus,
-            cuReceiptNumber: invoice.receiptNumber,
-            kraQrUrl: invoice.qrCode,
+            cuReceiptNumber: '0110162170000105405',
+            kraQrUrl: 'https://itax.kra.go.ke/receipt?invoiceNo=0110162170000105405',
             fiscalizedAt: invoice.fiscalizedAt,
           },
         })
@@ -331,7 +410,7 @@ describe('authenticated operational views', () => {
     expect(await screen.findByRole('region', { name: 'Document information' })).toBeInTheDocument()
     expect(screen.getByText('Zoho document ID')).toBeInTheDocument()
     expect(screen.getAllByText('Verified Customer').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('CU-42').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('0110162170000105405').length).toBeGreaterThan(0)
     expect(fetchSpy).toHaveBeenCalledWith(
       `/api/dashboard/documents/invoices/${invoiceZohoId}`,
       expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),

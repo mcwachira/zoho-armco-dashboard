@@ -1,17 +1,18 @@
+/* Hallmark · ZohoArmco · brand · app · full redesign · fiscal request ledger */
 .system-check {
   display: grid;
   justify-items: start;
-  gap: 12px;
+  gap: var(--space-sm);
   padding: 20px;
   overflow-wrap: anywhere;
 }
 .system-check p {
   margin: 0;
-  color: var(--text-secondary, #a0a9b2);
+  color: var(--muted);
   line-height: 1.6;
 }
 .system-check small {
-  color: var(--text-secondary, #a0a9b2);
+  color: var(--muted);
 }
 .system-telemetry {
   margin-top: 20px;
@@ -24,7 +25,7 @@
 }
 .system-telemetry caption {
   text-align: left;
-  padding: 18px 20px;
+  padding: 20px 20px;
   font-weight: 600;
 }
 .system-metric-summary {
@@ -35,7 +36,7 @@
 }
 .system-metric-summary > div {
   display: grid;
-  gap: 8px;
+  gap: var(--space-xs);
 }
 .system-metric-summary strong {
   font-size: 24px;
@@ -49,4 +50,51 @@
   color: var(--blue);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.health-dependencies:not(:empty) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  background: var(--border);
+  border: 1px solid var(--border);
+  gap: 0px;
+  border-radius: var(--radius-panel);
+  overflow: hidden;
+}
+.health-dependencies .panel.api-panel {
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: 0;
+  margin: 0;
+  padding: var(--space-md);
+}
+.health-dependencies .panel-heading {
+  padding: 0;
+}
+.health-dependencies .system-check {
+  padding: var(--space-sm) 0 0;
+}
+.system-telemetry .system-metric-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  background: var(--surface-2);
+  gap: var(--space-md);
+  font-variant-numeric: tabular-nums;
+}
+.system-telemetry .system-metric-summary strong {
+  color: var(--green);
+}
+.system-telemetry .system-links a {
+  display: inline-flex;
+  padding-block: var(--space-xs);
+  font-weight: 600;
+}
+.system-telemetry .table-scroll {
+  margin-block: var(--space-md);
+}
+.system-telemetry .data-table tbody :is(th, td) {
+  text-align: right;
+}
+.system-telemetry .data-table tbody th:first-child {
+  text-align: left;
 }
