@@ -6,6 +6,7 @@ import {
   dashboardDeviceDiagnosticsSchema,
   dashboardInvoicePageSchema,
   dashboardInvoiceDetailSchema,
+  dashboardInvoiceDetailBrowserSchema,
   dashboardManualReviewSchema,
   manualReviewCaseResponseSchema,
   dashboardOverviewSchema,
@@ -19,6 +20,7 @@ import {
   mockManualReview,
   mockManualReviewCase,
 } from './mock-api-fixtures'
+import { phase2bWireFixtures } from './__fixtures__/phase-2b-dashboard-diagnostics'
 
 describe('verified health response contracts', () => {
   it('accepts only the documented readiness statuses', () => {
@@ -360,7 +362,7 @@ describe('verified dashboard availability contracts', () => {
 })
 
 describe('verified transaction detail contracts', () => {
-  it('accepts invoice details with required nullable values and a nonempty timeline', () => {
+  it('accepts empty timelines and keeps required timeline event fields strict', () => {
     expect(
       dashboardInvoiceDetailSchema.safeParse({
         request: {
@@ -405,50 +407,83 @@ describe('verified transaction detail contracts', () => {
         ([key]) => key !== 'zohoDocumentId',
       ),
     )
-    expect(dashboardInvoiceDetailSchema.safeParse({ request: missingRequired }).success).toBe(false)
     expect(
-      dashboardInvoiceDetailSchema.safeParse({
-        request: { ...Object.values(mockInvoiceDetails)[0]!.request, timeline: [] },
+      dashboardInvoiceDetailBrowserSchema.safeParse({ request: missingRequired }).success,
+    ).toBe(false)
+    expect(
+      dashboardInvoiceDetailBrowserSchema.safeParse({
+        request: {
+          ...Object.values(mockInvoiceDetails)[0]!.request,
+          timeline: [{ event: 'persisted', timestamp: 'not-a-timestamp', status: 'persisted' }],
+        },
       }).success,
     ).toBe(false)
   })
 
   it('accepts the middleware snapshot metadata and persisted invoice execution details', () => {
-    const populated = mockInvoiceDetails[mockInvoices[0]!.requestId]!
-    expect(dashboardInvoiceDetailSchema.safeParse(populated).success).toBe(true)
-    expect(populated.request.snapshot).toEqual({
-      present: true,
-      valid: true,
-      version: 1,
-      snapshotId: 'demo-snapshot-1001',
-    })
-    expect(populated.request.attempts).not.toHaveLength(0)
-    expect(populated.request.evidence).not.toBeNull()
-    expect(populated.request.etims).not.toBeNull()
-    expect(populated.request.writeback).not.toBeNull()
-    expect(populated.request.timeline.length).toBeGreaterThan(0)
-
-    const observedMetadata = {
-      ...populated,
-      request: {
-        ...populated.request,
-        snapshot: {
-          present: true,
-          valid: true,
-          version: 1,
-          snapshotId: '5565037800b822c607d28bff3245a67ae29822b5f96ea843fcadef422ae21b1b',
-        },
-      },
-    }
-    expect(dashboardInvoiceDetailSchema.safeParse(observedMetadata).success).toBe(true)
-  })
-
-  it('rejects the stale invoice-data snapshot projection and unreturned manual-review field', () => {
-    const actual = mockInvoiceDetails[mockInvoices[0]!.requestId]!
+    const browserFixture = mockInvoiceDetails[mockInvoices[0]!.requestId]!
+    expect(dashboardInvoiceDetailBrowserSchema.safeParse(browserFixture).success).toBe(true)
+    const observedMetadata = structuredClone(phase2bWireFixtures.invoiceRequestDiagnostic)
     expect(
       dashboardInvoiceDetailSchema.safeParse({
         request: {
-          ...actual.request,
+          ...observedMetadata.request,
+          snapshot: {
+            present: true,
+            valid: true,
+            version: 1,
+            snapshotId: '5565037800b822c607d28bff3245a67ae29822b5f96ea843fcadef422ae21b1b',
+          },
+        },
+      }).success,
+    ).toBe(true)
+  })
+
+  it('accepts optional invoice manual-review details while keeping request validation strict', () => {
+    const actual = mockInvoiceDetails[mockInvoices[0]!.requestId]!
+    expect(dashboardInvoiceDetailBrowserSchema.safeParse(actual).success).toBe(true)
+    const upstream = structuredClone(phase2bWireFixtures.invoiceRequestDiagnostic)
+    expect(
+      dashboardInvoiceDetailBrowserSchema.safeParse({
+        request: { ...actual.request, manualReview: null },
+      }).success,
+    ).toBe(true)
+    const upstreamRequest = upstream.request
+    const manualReview = {
+      caseId: 'case-123',
+      status: 'open',
+      reason: 'operator_review',
+      observedState: 'RECONCILIATION_REQUIRED',
+      createdAt: '2026-11-09T08:30:00.000Z',
+      updatedAt: '2026-11-09T08:31:00.000Z',
+      decisions: [
+        {
+          sequence: 1,
+          requestedOutcome: 'retry_writeback',
+          resolution: 'pending',
+          reason: 'awaiting operator action',
+          recordedAt: '2026-11-09T08:31:00.000Z',
+        },
+      ],
+    }
+    expect(
+      dashboardInvoiceDetailSchema.safeParse({ request: { ...upstreamRequest, manualReview } })
+        .success,
+    ).toBe(true)
+    expect(
+      dashboardInvoiceDetailSchema.safeParse({
+        request: { ...upstreamRequest, manualReview: { ...manualReview, decisions: 'invalid' } },
+      }).success,
+    ).toBe(false)
+    expect(
+      dashboardInvoiceDetailSchema.safeParse({
+        request: { ...upstreamRequest, attemptCount: 'invalid' },
+      }).success,
+    ).toBe(false)
+    expect(
+      dashboardInvoiceDetailSchema.safeParse({
+        request: {
+          ...upstreamRequest,
           snapshot: {
             present: true,
             valid: true,
@@ -472,11 +507,6 @@ describe('verified transaction detail contracts', () => {
             lines: [],
           },
         },
-      }).success,
-    ).toBe(false)
-    expect(
-      dashboardInvoiceDetailSchema.safeParse({
-        request: { ...actual.request, manualReview: null },
       }).success,
     ).toBe(false)
   })

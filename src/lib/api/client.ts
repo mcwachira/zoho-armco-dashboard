@@ -147,7 +147,7 @@ async function dashboardJson<T>(
     !writebackRequest &&
     !documentDetailPath &&
     !operationalRead &&
-    !/^\/api\/dashboard\/(overview|invoices|invoice|credit-notes|credit-note|services|device|capabilities|writebacks|manual-review|manual-review-case|reconciliation|events|operations|documents\/(?:invoices|invoice|credit-notes|credit-note)|requests|request|writeback|health|telemetry)(\?|$)/.test(
+    !/^\/api\/dashboard\/(overview|invoices|invoice|credit-notes|credit-note|fiscalization-queue|services|device|capabilities|writebacks|manual-review|manual-review-case|reconciliation|events|operations|documents\/(?:invoices|invoice|credit-notes|credit-note)|requests|request|writeback|health|telemetry)(\?|$)/.test(
       path,
     )
   )

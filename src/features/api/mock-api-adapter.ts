@@ -2,11 +2,11 @@ import type { ZodType } from 'zod'
 import { ApiError } from '@/lib/api/client'
 import {
   dashboardCapabilitiesSchema,
-  dashboardCreditNoteDetailSchema,
-  dashboardCreditNotePageSchema,
+  dashboardCreditNoteDetailBrowserSchema,
+  dashboardCreditNotePageBrowserSchema,
   dashboardDeviceDiagnosticsSchema,
-  dashboardInvoiceDetailSchema,
-  dashboardInvoicePageSchema,
+  dashboardInvoiceDetailBrowserSchema,
+  dashboardInvoicePageBrowserSchema,
   dashboardManualReviewSchema,
   dashboardOverviewSchema,
   dashboardReconciliationSchema,
@@ -182,10 +182,10 @@ export async function getMockDashboardJson<T>(
 /** Public helper for fixture contract tests. */
 export const mockFixtureSchemas = {
   capabilities: dashboardCapabilitiesSchema,
-  invoices: dashboardInvoicePageSchema,
-  invoiceDetail: dashboardInvoiceDetailSchema,
-  creditNotes: dashboardCreditNotePageSchema,
-  creditNoteDetail: dashboardCreditNoteDetailSchema,
+  invoices: dashboardInvoicePageBrowserSchema,
+  invoiceDetail: dashboardInvoiceDetailBrowserSchema,
+  creditNotes: dashboardCreditNotePageBrowserSchema,
+  creditNoteDetail: dashboardCreditNoteDetailBrowserSchema,
   overview: dashboardOverviewSchema,
   writebacks: dashboardWritebacksUnavailableSchema,
   manualReview: dashboardManualReviewSchema,

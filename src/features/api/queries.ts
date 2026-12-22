@@ -2,19 +2,23 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiMode, getJson } from '@/lib/api/client'
 import { apiQueryKeys } from './queryKeys'
 import { dashboardLogsPageSchema, type DashboardLogsQuery } from './log-contracts'
+import {
+  fiscalizationQueuePageSchema,
+  fiscalizationQueueQuerySchema,
+} from './fiscalization-queue-contract'
 import { serializeOverviewRange } from './overview-dates'
 import { refreshIntervalMs } from '@/lib/config'
 import { documentDetailPath, documentDetailSchema, type DocumentKind } from './document-contracts'
 import {
   dashboardCapabilitiesSchema,
   dashboardCreditNoteQueryParamsSchema,
-  dashboardCreditNotePageSchema,
-  dashboardCreditNoteDetailSchema,
+  dashboardCreditNotePageBrowserSchema,
+  dashboardCreditNoteDetailBrowserSchema,
   dashboardDeviceDiagnosticsSchema,
   dashboardServiceHealthSchema,
   dashboardInvoiceQueryParamsSchema,
-  dashboardInvoicePageSchema,
-  dashboardInvoiceDetailSchema,
+  dashboardInvoicePageBrowserSchema,
+  dashboardInvoiceDetailBrowserSchema,
   dashboardManualReviewQueryParamsSchema,
   dashboardManualReviewSchema,
   manualReviewCaseResponseSchema,
@@ -61,6 +65,11 @@ export interface DashboardManualReviewParams {
   page?: number
   pageSize?: number
   status?: 'open' | 'resolved'
+}
+
+export interface FiscalizationQueueParams {
+  page?: number
+  pageSize?: number
 }
 
 const polling = {
@@ -162,7 +171,11 @@ export function useDashboardInvoiceListQuery(params: DashboardInvoiceParams = {}
   const result = useQuery({
     queryKey: apiQueryKeys.dashboardInvoices(query),
     queryFn: ({ signal }) =>
-      getDashboardJson(buildDashboardInvoiceListPath(query), dashboardInvoicePageSchema, signal),
+      getDashboardJson(
+        buildDashboardInvoiceListPath(query),
+        dashboardInvoicePageBrowserSchema,
+        signal,
+      ),
     ...queryOptions(enabled, true),
   })
   return withFreshness(result)
@@ -179,7 +192,7 @@ export function useDashboardCreditNoteListQuery(
     queryFn: ({ signal }) =>
       getDashboardJson(
         buildDashboardCreditNoteListPath(query),
-        dashboardCreditNotePageSchema,
+        dashboardCreditNotePageBrowserSchema,
         signal,
       ),
     ...queryOptions(enabled, true),
@@ -191,7 +204,7 @@ export function useDashboardInvoiceDetailQuery(requestId: string) {
   return useDashboardRead(
     apiQueryKeys.dashboardInvoice(requestId),
     `/api/dashboard/invoice${toQueryString({ id: requestId })}`,
-    dashboardInvoiceDetailSchema,
+    dashboardInvoiceDetailBrowserSchema,
     Boolean(requestId),
   )
 }
@@ -229,7 +242,7 @@ export function useDashboardCreditNoteDetailQuery(requestId: string) {
   return useDashboardRead(
     apiQueryKeys.dashboardCreditNote(requestId),
     `/api/dashboard/credit-note${toQueryString({ id: requestId })}`,
-    dashboardCreditNoteDetailSchema,
+    dashboardCreditNoteDetailBrowserSchema,
     Boolean(requestId),
   )
 }
@@ -241,6 +254,25 @@ export function useDashboardOverviewQuery(params: DashboardOverviewParams, enabl
     dashboardOverviewSchema,
     enabled && Boolean(params.createdFrom && params.createdTo),
   )
+}
+
+export function useFiscalizationQueueQuery(params: FiscalizationQueueParams = {}) {
+  const query = fiscalizationQueueQuerySchema.parse(params)
+  return useQuery({
+    queryKey: apiQueryKeys.fiscalizationQueue(query),
+    queryFn: ({ signal }) =>
+      getDashboardJson(
+        `/api/dashboard/fiscalization-queue${toQueryString(query)}`,
+        fiscalizationQueuePageSchema,
+        signal,
+      ),
+    enabled: apiMode === 'api',
+    staleTime: Math.min(20_000, refreshIntervalMs),
+    refetchInterval: (current) =>
+      refreshIntervalMs * Math.min(4, 2 ** Math.max(0, current.state.fetchFailureCount)),
+    refetchIntervalInBackground: false,
+    retry: 1,
+  })
 }
 
 export function useDashboardCapabilitiesQuery() {

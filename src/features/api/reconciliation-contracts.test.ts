@@ -251,7 +251,7 @@ describe('persisted reconciliation source resolution', () => {
     ).toBe('MISSING_CU_RECEIPT_NUMBER')
   })
 
-  it('handles empty optional projections and rejects numeric receipt coercion', () => {
+  it('handles empty optional projections and rejects numeric receipt coercion at the browser boundary', () => {
     expect(resolveReceiptReconciliation({}).status).toBe('NOT_AVAILABLE')
     expect(resolveReceiptReconciliation({ fiscalizationRequest: null }).status).toBe(
       'NOT_AVAILABLE',
@@ -264,22 +264,20 @@ describe('persisted reconciliation source resolution', () => {
         },
       }).status,
     ).toBe('MATCH')
-    const parsed = provisionalFiscalizationSchema.parse({ cuReceiptNumber: 123, kraQrUrl: url })
-    expect(resolveReceiptReconciliation({ fiscalizationRequest: parsed }).status).toBe(
-      'MISSING_CU_RECEIPT_NUMBER',
-    )
+    expect(
+      provisionalFiscalizationSchema.safeParse({ cuReceiptNumber: 123, kraQrUrl: url }).success,
+    ).toBe(false)
   })
 
-  it('retains invalid URL evidence as inert text while denying a hyperlink', () => {
-    const parsed = provisionalFiscalizationSchema.parse({
-      cuReceiptNumber: receipt,
-      kraQrUrl: 'javascript:alert(1)',
-    })
-    expect(resolveReceiptReconciliation({ fiscalizationRequest: parsed }).status).toBe(
-      'INVALID_KRA_URL',
-    )
-    expect(parsed.kraQrUrl).toBe('javascript:alert(1)')
-    expect(safeVerificationUrl(parsed.kraQrUrl)).toBeNull()
+  it('rejects invalid URL evidence before browser parsing and denies an unsafe hyperlink', () => {
+    const unsafeUrl = 'javascript:alert(1)'
+    expect(
+      provisionalFiscalizationSchema.safeParse({
+        cuReceiptNumber: receipt,
+        kraQrUrl: unsafeUrl,
+      }).success,
+    ).toBe(false)
+    expect(safeVerificationUrl(unsafeUrl)).toBeNull()
     expect(safeVerificationUrl('https://user:password@example.test/')).toBeNull()
     expect(safeVerificationUrl(url)).toBe(url)
   })

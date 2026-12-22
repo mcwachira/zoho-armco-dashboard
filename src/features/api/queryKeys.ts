@@ -11,6 +11,8 @@ export const apiQueryKeys = {
     [...apiQueryKeys.fiscalization(), 'history', params] as const,
   dashboard: () => [...apiQueryKeys.all, 'dashboard'] as const,
   dashboardOverview: (params: object) => [...apiQueryKeys.dashboard(), 'overview', params] as const,
+  fiscalizationQueue: (params: object) =>
+    [...apiQueryKeys.dashboard(), 'fiscalization-queue', params] as const,
   dashboardInvoices: (params: object) => [...apiQueryKeys.dashboard(), 'invoices', params] as const,
   dashboardInvoice: (requestId: string) =>
     [...apiQueryKeys.dashboard(), 'invoice', requestId] as const,

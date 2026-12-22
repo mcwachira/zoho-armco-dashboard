@@ -5,7 +5,10 @@ import {
 } from './reconciliation-contracts.js'
 import {
   provisionalDocumentRowSchema,
+  provisionalDocumentRowUpstreamSchema,
   provisionalFiscalizationSchema,
+  provisionalFiscalizationUpstreamSchema,
+  safeDocumentReconciliationSchema,
   provisionalZohoDocumentSchema,
 } from './document-provisional.js'
 
@@ -82,7 +85,25 @@ export const documentDetailSchema = z.object({
   zohoDocumentId: z.string().min(1),
   document: provisionalZohoDocumentSchema,
   fiscalizationRequest: provisionalFiscalizationSchema.nullable(),
+  reconciliation: safeDocumentReconciliationSchema.nullish(),
+})
+
+/** Bounded, validated upstream shape. Only the BFF may parse this wire form. */
+export const documentPageUpstreamSchema = z.object({
+  page: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  pageSize: z.number().int().min(1).max(200),
+  total: z.number().int().nonnegative().nullable(),
+  hasMore: z.boolean(),
+  items: z.array(provisionalDocumentRowUpstreamSchema).max(200),
+})
+export const documentDetailUpstreamSchema = z.object({
+  documentType: z.string().min(1).max(64),
+  zohoDocumentId: z.string().min(1).max(128),
+  document: provisionalZohoDocumentSchema,
+  fiscalizationRequest: provisionalFiscalizationUpstreamSchema.nullable(),
   reconciliation: receiptReconciliationSchema.nullish(),
 })
 export type DocumentPage = z.infer<typeof documentPageSchema>
 export type DocumentDetail = z.infer<typeof documentDetailSchema>
+export type DocumentPageUpstream = z.infer<typeof documentPageUpstreamSchema>
+export type DocumentDetailUpstream = z.infer<typeof documentDetailUpstreamSchema>

@@ -1,4 +1,8 @@
 ﻿import { z } from 'zod'
+import {
+  optionalFailureDiagnosticSchema,
+  optionalSafeFailureDiagnosticSchema,
+} from './failure-diagnostic.js'
 
 /** Schemas in this module follow documented OpenAPI responses or the inspected
  * read-only handler implementations. They intentionally do not add UI guesses. */
@@ -199,6 +203,12 @@ export const dashboardInvoiceItemSchema = z
   .strict()
 
 export const dashboardInvoicePageSchema = dashboardPageSchema(dashboardInvoiceItemSchema)
+const dashboardInvoiceItemBrowserSchema = dashboardInvoiceItemSchema.extend({
+  lastError: z.object({ code: z.null(), message: z.null() }).strict().nullable(),
+})
+export const dashboardInvoicePageBrowserSchema = dashboardPageSchema(
+  dashboardInvoiceItemBrowserSchema,
+)
 
 export const creditNoteFiscalizationStateSchema = z.enum([
   'PENDING',
@@ -322,10 +332,16 @@ export const dashboardCreditNoteItemSchema = z
   .strict()
 
 export const dashboardCreditNotePageSchema = dashboardPageSchema(dashboardCreditNoteItemSchema)
+const dashboardCreditNoteItemBrowserSchema = dashboardCreditNoteItemSchema.extend({
+  lastError: z.object({ code: z.null(), message: z.null() }).strict().nullable(),
+})
+export const dashboardCreditNotePageBrowserSchema = dashboardPageSchema(
+  dashboardCreditNoteItemBrowserSchema,
+)
 
 const nullableText = z.string().nullable()
 
-const invoiceSnapshotSchema = z
+const invoiceSnapshotMetadataSchema = z
   .object({
     present: z.boolean(),
     valid: z.boolean(),
@@ -333,6 +349,40 @@ const invoiceSnapshotSchema = z
     snapshotId: nullableText,
   })
   .strict()
+
+const invoiceSnapshotValueSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^-?\d+(?:\.\d+)?$/)
+
+const invoiceSourceSnapshotSchema = z
+  .object({
+    invoice: z
+      .object({
+        invoiceNumber: z.string().min(1).max(256),
+        date: z.string().min(1).max(40),
+        currency: z.string().min(1).max(10),
+        subtotal: invoiceSnapshotValueSchema,
+        taxTotal: invoiceSnapshotValueSchema,
+        total: invoiceSnapshotValueSchema,
+        lines: z.array(
+          z
+            .object({
+              description: z.string().max(1000),
+              itemName: z.string().max(1000),
+              quantity: invoiceSnapshotValueSchema,
+              unitPrice: invoiceSnapshotValueSchema,
+              lineTotal: invoiceSnapshotValueSchema,
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  })
+  .strict()
+
+const invoiceSnapshotSchema = z.union([invoiceSnapshotMetadataSchema, invoiceSourceSnapshotSchema])
 
 const invoiceDetailWritebackStatusSchema = z.enum([
   'not_attempted',
@@ -342,8 +392,31 @@ const invoiceDetailWritebackStatusSchema = z.enum([
   'outcome_unknown',
 ])
 
+const invoiceManualReviewDetailSchema = z
+  .object({
+    caseId: z.string(),
+    status: z.string(),
+    reason: z.string(),
+    observedState: z.string(),
+    createdAt: dashboardTimestampSchema,
+    updatedAt: dashboardTimestampSchema,
+    decisions: z.array(
+      z
+        .object({
+          sequence: z.number().int(),
+          requestedOutcome: z.string(),
+          resolution: z.string(),
+          reason: z.string(),
+          recordedAt: dashboardTimestampSchema,
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+
 const dashboardAttemptSchema = z
   .object({
+    failureDiagnostic: optionalFailureDiagnosticSchema,
     attemptNumber: z.number().int().nonnegative(),
     stage: nullableText,
     outcome: nullableText,
@@ -368,16 +441,18 @@ const invoiceEvidenceSchema = z
     fiscalizedAtUtc: dashboardTimestampSchema,
     evidenceSource: z
       .object({
-        cuSerialNumber: z.literal('startup_configuration'),
-        cuInvoiceNumber: z.literal('electronic_journal'),
-        cuReceiptNumber: z.literal('close_receipt'),
-        electronicJournal: z.literal('tremol_g03'),
-        qrVerificationUrl: z.literal('close_receipt'),
-        fiscalizedAt: z.literal('electronic_journal'),
-        transmissionStatus: z.enum([
-          'successful_g03_receipt',
-          'electronic_journal',
-          'not_established',
+        cuSerialNumber: z.union([
+          z.literal('startup_configuration'),
+          z.literal('synthetic_fixture'),
+        ]),
+        cuInvoiceNumber: z.union([z.literal('electronic_journal'), z.literal('synthetic_fixture')]),
+        cuReceiptNumber: z.union([z.literal('close_receipt'), z.literal('synthetic_fixture')]),
+        electronicJournal: z.union([z.literal('tremol_g03'), z.literal('synthetic_fixture')]),
+        qrVerificationUrl: z.union([z.literal('close_receipt'), z.literal('synthetic_fixture')]),
+        fiscalizedAt: z.union([z.literal('electronic_journal'), z.literal('synthetic_fixture')]),
+        transmissionStatus: z.union([
+          z.enum(['successful_g03_receipt', 'electronic_journal', 'not_established']),
+          z.literal('synthetic_fixture'),
         ]),
       })
       .strict(),
@@ -430,14 +505,135 @@ export const dashboardInvoiceDetailSchema = z
     request: dashboardInvoiceItemSchema
       .omit({ writebackStatus: true, lastError: true })
       .extend({
+        failureDiagnostic: optionalFailureDiagnosticSchema,
         writebackStatus: invoiceDetailWritebackStatusSchema,
         lastError: z.object({ code: z.string(), message: z.string() }).strict().nullable(),
+        manualReview: invoiceManualReviewDetailSchema.nullable().optional(),
         snapshot: invoiceSnapshotSchema,
         attempts: z.array(dashboardAttemptSchema),
         evidence: invoiceEvidenceSchema.nullable(),
         etims: invoiceEtimsDetailSchema,
         writeback: invoiceWritebackDetailSchema,
-        timeline: z.array(invoiceTimelineEventSchema).min(1),
+        timeline: z.array(invoiceTimelineEventSchema),
+      })
+      .strict(),
+  })
+  .strict()
+
+const safeInvoiceSnapshotSchema = z.union([
+  invoiceSnapshotMetadataSchema.extend({ snapshotId: z.null() }).strict(),
+  z
+    .object({
+      invoice: z
+        .object({
+          invoiceNumber: z.null(),
+          date: z
+            .string()
+            .regex(/^\d{4}-\d{2}-\d{2}$/)
+            .nullable(),
+          currency: z
+            .string()
+            .regex(/^[A-Z]{3}$/)
+            .nullable(),
+          subtotal: invoiceSnapshotValueSchema,
+          taxTotal: invoiceSnapshotValueSchema,
+          total: invoiceSnapshotValueSchema,
+          lines: z.array(
+            z
+              .object({
+                quantity: invoiceSnapshotValueSchema,
+                unitPrice: invoiceSnapshotValueSchema,
+                lineTotal: invoiceSnapshotValueSchema,
+              })
+              .strict(),
+          ),
+        })
+        .strict(),
+    })
+    .strict(),
+])
+
+const safeInvoiceAttemptSchema = dashboardAttemptSchema
+  .omit({
+    failureDiagnostic: true,
+    stage: true,
+    outcome: true,
+    errorCode: true,
+    errorMessage: true,
+  })
+  .extend({
+    failureDiagnostic: optionalSafeFailureDiagnosticSchema,
+    stage: z.enum(['device', 'CREDIT_NOTE_LINE']).nullable(),
+    outcome: z.enum(['succeeded', 'failed', 'outcome_unknown']).nullable(),
+    errorCode: z.null(),
+    errorMessage: z.null(),
+  })
+  .strict()
+
+const safeManualReviewDetailSchema = invoiceManualReviewDetailSchema
+  .omit({ reason: true, observedState: true, status: true, decisions: true })
+  .extend({
+    status: z.enum(['open', 'resolved']).nullable(),
+    decisions: z.array(
+      z
+        .object({
+          sequence: z.number().int(),
+          recordedAt: dashboardTimestampSchema,
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+
+const safeInvoiceEtimsSchema = invoiceEtimsDetailSchema
+  .unwrap()
+  .omit({ attempts: true })
+  .extend({
+    attempts: z.array(
+      z
+        .object({
+          attemptNumber: z.number().int().nonnegative(),
+          attemptType: z.enum(['poll', 'report_invoice']).nullable().default(null),
+          outcome: z
+            .enum(['accepted', 'failed', 'Failed', 'succeeded', 'outcome_unknown'])
+            .nullable()
+            .default(null),
+          startedAt: dashboardTimestampSchema,
+          completedAt: dashboardTimestampSchema.nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+  .nullable()
+
+const safeInvoiceWritebackSchema = invoiceWritebackDetailSchema
+  .unwrap()
+  .omit({ errorCategory: true })
+  .extend({ errorCategory: z.null(), errorDetailOmitted: z.boolean().default(false) })
+  .strict()
+  .nullable()
+
+export const dashboardInvoiceDetailBrowserSchema = z
+  .object({
+    request: dashboardInvoiceDetailSchema.shape.request
+      .omit({
+        failureDiagnostic: true,
+        lastError: true,
+        snapshot: true,
+        attempts: true,
+        manualReview: true,
+        etims: true,
+        writeback: true,
+      })
+      .extend({
+        failureDiagnostic: optionalSafeFailureDiagnosticSchema,
+        lastError: z.object({ code: z.null(), message: z.null() }).strict().nullable(),
+        snapshot: safeInvoiceSnapshotSchema,
+        attempts: z.array(safeInvoiceAttemptSchema),
+        manualReview: safeManualReviewDetailSchema.nullable().optional(),
+        etims: safeInvoiceEtimsSchema,
+        writeback: safeInvoiceWritebackSchema,
       })
       .strict(),
   })
@@ -469,6 +665,7 @@ const creditNoteSnapshotSchema = z
 
 const creditNoteAttemptSchema = z
   .object({
+    failureDiagnostic: optionalFailureDiagnosticSchema,
     attemptNumber: z.number().int().nonnegative(),
     stage: z.string(),
     status: z.string(),
@@ -527,11 +724,122 @@ export const dashboardCreditNoteDetailSchema = z
   .object({
     request: dashboardCreditNoteItemSchema
       .extend({
+        failureDiagnostic: optionalFailureDiagnosticSchema,
         snapshot: creditNoteSnapshotSchema,
         attempts: z.array(creditNoteAttemptSchema),
         evidence: creditNoteEvidenceSchema,
         writeback: creditNoteWritebackDetailSchema,
         diagnostics: z.array(creditNoteDiagnosticSchema),
+      })
+      .strict(),
+  })
+  .strict()
+
+const safeCreditNoteDecimal = z
+  .string()
+  .max(24)
+  .regex(/^-?\d{1,16}(?:\.\d{1,6})?$/)
+  .nullable()
+
+const safeCreditNoteSnapshotSchema = z
+  .object({
+    documentNumber: z.null(),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable(),
+    currency: z
+      .string()
+      .regex(/^[A-Z]{3}$/)
+      .nullable(),
+    subtotal: safeCreditNoteDecimal,
+    taxTotal: safeCreditNoteDecimal,
+    amount: safeCreditNoteDecimal,
+    lines: z.array(
+      z
+        .object({
+          quantity: safeCreditNoteDecimal,
+          rate: safeCreditNoteDecimal,
+          lineAmount: safeCreditNoteDecimal,
+          taxPercentage: safeCreditNoteDecimal,
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+
+const safeCreditNoteAttemptSchema = creditNoteAttemptSchema
+  .omit({
+    failureDiagnostic: true,
+    stage: true,
+    status: true,
+    errorCategory: true,
+    errorDetails: true,
+    deviceEvidence: true,
+  })
+  .extend({
+    failureDiagnostic: optionalSafeFailureDiagnosticSchema,
+    stage: z.enum(['device', 'CREDIT_NOTE_LINE']).nullable(),
+    status: z
+      .enum(['SUCCEEDED', 'FAILED', 'OUTCOME_UNKNOWN', 'succeeded', 'failed', 'outcome_unknown'])
+      .nullable(),
+    errorCategory: z.null(),
+    errorDetails: z.null(),
+    deviceEvidence: z.array(
+      z
+        .object({
+          command: z
+            .enum([
+              'OpenInvoiceWithCustomerData',
+              'OpenCreditNoteWithFreeCustomerData',
+              'SellPLUfromExtDB',
+              'CloseReceipt',
+              'CancelReceipt',
+            ])
+            .nullable(),
+          status: z.enum(['response_received', 'command_error']).nullable(),
+          stage: z.enum(['device', 'CREDIT_NOTE_LINE']).nullable(),
+          errorCategory: z.null(),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+
+const safeCreditNoteDiagnosticsSchema = z.array(
+  z
+    .object({
+      collectedAt: dashboardTimestampSchema.nullable(),
+      hasPersistedEvidence: z.boolean(),
+    })
+    .strict(),
+)
+
+const safeCreditNoteWritebackSchema = creditNoteWritebackDetailSchema
+  .unwrap()
+  .omit({ errorCategory: true })
+  .extend({ errorCategory: z.null(), errorDetailOmitted: z.boolean().default(false) })
+  .strict()
+  .nullable()
+
+export const dashboardCreditNoteDetailBrowserSchema = z
+  .object({
+    request: dashboardCreditNoteDetailSchema.shape.request
+      .omit({
+        failureDiagnostic: true,
+        lastError: true,
+        snapshot: true,
+        attempts: true,
+        writeback: true,
+        diagnostics: true,
+      })
+      .extend({
+        failureDiagnostic: optionalSafeFailureDiagnosticSchema,
+        lastError: z.object({ code: z.null(), message: z.null() }).strict().nullable(),
+        snapshot: safeCreditNoteSnapshotSchema,
+        attempts: z.array(safeCreditNoteAttemptSchema),
+        writeback: safeCreditNoteWritebackSchema,
+        diagnostics: safeCreditNoteDiagnosticsSchema,
       })
       .strict(),
   })
@@ -890,13 +1198,13 @@ export type DashboardInvoiceWritebackFilter = z.infer<typeof dashboardInvoiceWri
 export type DashboardCreditNoteWritebackStatus = z.infer<
   typeof dashboardCreditNoteWritebackStatusSchema
 >
-export type DashboardInvoiceItem = z.infer<typeof dashboardInvoiceItemSchema>
-export type DashboardInvoicePage = z.infer<typeof dashboardInvoicePageSchema>
-export type DashboardInvoiceDetail = z.infer<typeof dashboardInvoiceDetailSchema>
+export type DashboardInvoiceItem = z.infer<typeof dashboardInvoiceItemBrowserSchema>
+export type DashboardInvoicePage = z.infer<typeof dashboardInvoicePageBrowserSchema>
+export type DashboardInvoiceDetail = z.infer<typeof dashboardInvoiceDetailBrowserSchema>
 export type DashboardCreditNoteState = z.infer<typeof creditNoteFiscalizationStateSchema>
-export type DashboardCreditNoteItem = z.infer<typeof dashboardCreditNoteItemSchema>
-export type DashboardCreditNotePage = z.infer<typeof dashboardCreditNotePageSchema>
-export type DashboardCreditNoteDetail = z.infer<typeof dashboardCreditNoteDetailSchema>
+export type DashboardCreditNoteItem = z.infer<typeof dashboardCreditNoteItemBrowserSchema>
+export type DashboardCreditNotePage = z.infer<typeof dashboardCreditNotePageBrowserSchema>
+export type DashboardCreditNoteDetail = z.infer<typeof dashboardCreditNoteDetailBrowserSchema>
 export type DashboardCapabilities = z.infer<typeof dashboardCapabilitiesSchema>
 export type DashboardOverview = z.infer<typeof dashboardOverviewSchema>
 export type DashboardManualReview = z.infer<typeof dashboardManualReviewSchema>

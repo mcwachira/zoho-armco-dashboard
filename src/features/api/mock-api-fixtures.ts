@@ -58,7 +58,7 @@ export const mockInvoices: DashboardInvoiceItem[] = [
     createdAt: ago(65),
     updatedAt: ago(61),
     attemptCount: 2,
-    lastError: { code: 'DEMO_DEVICE_TIMEOUT', message: 'Fictional sample failure for UI preview.' },
+    lastError: { code: null, message: null },
     correlationId: 'demo-correlation-1002',
   },
   {
@@ -138,25 +138,26 @@ export const mockCreditNotes: DashboardCreditNoteItem[] = [
     createdAt: ago(220),
     updatedAt: ago(214),
     attemptCount: 2,
-    lastError: { code: 'DEMO_REVIEW', message: 'Fictional sample item awaiting review.' },
+    lastError: { code: null, message: null },
   },
 ]
 
 const succeededInvoiceDetail: DashboardInvoiceDetail = {
   request: {
     ...mockInvoices[0]!,
+    lastError: null,
     writebackStatus: 'succeeded',
     snapshot: {
       present: true,
       valid: true,
       version: 1,
-      snapshotId: 'demo-snapshot-1001',
+      snapshotId: null,
     },
     attempts: [
       {
         attemptNumber: 1,
-        stage: 'demo_confirmation',
-        outcome: 'confirmed',
+        stage: 'device',
+        outcome: 'succeeded',
         startedAt: ago(29),
         completedAt: ago(28),
         receiptNumber: 'DEMO-CU-1001',
@@ -194,7 +195,6 @@ const succeededInvoiceDetail: DashboardInvoiceDetail = {
           outcome: 'accepted',
           startedAt: ago(28),
           completedAt: ago(28),
-          errorCategory: null,
         },
       ],
     },
@@ -202,6 +202,7 @@ const succeededInvoiceDetail: DashboardInvoiceDetail = {
       status: 'succeeded',
       writtenCustomFieldIds: ['demo-field-1'],
       errorCategory: null,
+      errorDetailOmitted: false,
       createdAt: ago(27),
       updatedAt: ago(27),
       completedAt: ago(27),
@@ -218,8 +219,9 @@ const succeededInvoiceDetail: DashboardInvoiceDetail = {
 const creditNoteDetail: DashboardCreditNoteDetail = {
   request: {
     ...mockCreditNotes[1]!,
+    lastError: { code: null, message: null },
     snapshot: {
-      documentNumber: 'DEMO-CN-2002',
+      documentNumber: null,
       date: today(),
       currency: 'KES',
       subtotal: '3620.69',
@@ -227,25 +229,22 @@ const creditNoteDetail: DashboardCreditNoteDetail = {
       amount: '4200.00',
       lines: [
         {
-          name: 'Sample returned item',
           quantity: '1',
           rate: '3620.69',
           lineAmount: '3620.69',
-          taxName: 'VAT',
           taxPercentage: '16',
-          unit: 'item',
         },
       ],
     },
     attempts: [
       {
         attemptNumber: 1,
-        stage: 'demo_validation',
-        status: 'review_required',
+        stage: 'CREDIT_NOTE_LINE',
+        status: 'FAILED',
         startedAt: ago(219),
         completedAt: ago(216),
-        errorCategory: 'DEMO_ONLY',
-        errorDetails: 'Fictional sample diagnostic.',
+        errorCategory: null,
+        errorDetails: null,
         deviceEvidence: [],
       },
     ],
@@ -253,10 +252,7 @@ const creditNoteDetail: DashboardCreditNoteDetail = {
     writeback: null,
     diagnostics: [
       {
-        id: 'demo-diagnostic-1',
         collectedAt: ago(216),
-        kind: 'demo_note',
-        classification: 'sample',
         hasPersistedEvidence: false,
       },
     ],
@@ -268,6 +264,7 @@ export const mockInvoiceDetails: Record<string, DashboardInvoiceDetail> = {
   [mockInvoices[1]!.requestId]: {
     request: {
       ...mockInvoices[1]!,
+      lastError: mockInvoices[1]!.lastError ? { code: null, message: null } : null,
       writebackStatus: 'not_attempted',
       snapshot: { present: false, valid: false, version: null, snapshotId: null },
       attempts: [],
@@ -282,6 +279,7 @@ export const mockInvoiceDetails: Record<string, DashboardInvoiceDetail> = {
   [mockInvoices[2]!.requestId]: {
     request: {
       ...mockInvoices[2]!,
+      lastError: mockInvoices[2]!.lastError ? { code: null, message: null } : null,
       writebackStatus: 'in_progress',
       snapshot: { present: false, valid: false, version: null, snapshotId: null },
       attempts: [],
@@ -299,8 +297,9 @@ export const mockCreditNoteDetails: Record<string, DashboardCreditNoteDetail> = 
   [mockCreditNotes[0]!.requestId]: {
     request: {
       ...mockCreditNotes[0]!,
+      lastError: mockCreditNotes[0]!.lastError ? { code: null, message: null } : null,
       snapshot: {
-        documentNumber: 'DEMO-CN-2001',
+        documentNumber: null,
         date: today(),
         currency: 'KES',
         subtotal: '10775.86',

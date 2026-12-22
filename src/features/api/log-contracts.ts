@@ -1,3 +1,5 @@
+import { safeDiagnosticText } from './diagnostic-safety.js'
+import { safeErrorDetails, safeLogMetadata, validOperationalSeverity } from './log-metadata.js'
 import { z } from 'zod'
 
 const timestamp = z.string().datetime({ offset: true })
@@ -38,13 +40,13 @@ const logEntrySchema = logDocumentFilterSchema
     timestamp,
     service: logServiceSchema,
     level: logLevelSchema.optional(),
-    message: z.string().min(1).max(8192),
-    errorCode: field.optional(),
-    errorDetails: z.json().optional(),
-    stackTrace: z.string().min(1).max(16384).optional(),
-    stage: field.optional(),
+    message: z.string().min(1).max(8192).transform(safeDiagnosticText),
+    errorCode: field.transform(safeDiagnosticText).optional(),
+    errorDetails: z.json().transform(safeErrorDetails).optional(),
+    stackTrace: z.string().min(1).max(16384).transform(safeDiagnosticText).optional(),
+    stage: field.transform(safeDiagnosticText).optional(),
     attemptNumber: z.number().int().positive().optional(),
-    metadata: z.record(z.string(), z.json()).optional(),
+    metadata: z.record(z.string(), z.json()).transform(safeLogMetadata).optional(),
   })
   .strict()
 
@@ -55,3 +57,16 @@ export const dashboardLogsPageSchema = z
 export type DashboardLogsQuery = z.output<typeof dashboardLogsQuerySchema>
 export type DashboardLogsPage = z.output<typeof dashboardLogsPageSchema>
 export type DashboardLogEntry = z.output<typeof logEntrySchema>
+
+export function operationalSeverity(entry: DashboardLogEntry) {
+  return validOperationalSeverity(entry.metadata?.operationalSeverity)
+}
+
+// Preserve the exact identifiers through BFF identity matching.
+export function sanitizeLogEntry(entry: DashboardLogEntry): DashboardLogEntry {
+  const result = { ...entry }
+  for (const key of ['requestId', 'zohoDocumentId', 'correlationId', 'documentNumber'] as const) {
+    if (entry[key]) result[key] = safeDiagnosticText(entry[key])
+  }
+  return result
+}
