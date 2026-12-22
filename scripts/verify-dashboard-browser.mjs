@@ -4,6 +4,7 @@ import { log } from 'node:console'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import path from 'node:path'
+import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { clearTimeout, setTimeout } from 'node:timers'
 import { fileURLToPath, URL } from 'node:url'
@@ -12,7 +13,7 @@ const { fetch, WebSocket } = globalThis
 
 // Local, explicitly labeled fixture verification only. No provider/device APIs.
 const root = fileURLToPath(new URL('../', import.meta.url))
-const artifactDirectory = await mkdtemp(path.join(root, '.browser-validation-'))
+const artifactDirectory = await mkdtemp(path.join(tmpdir(), 'dashboard-browser-'))
 // mkdtemp cannot append a suffix, so use a nested ignored output directory.
 const output = path.join(artifactDirectory, 'artifacts.tmp')
 await mkdir(output)
@@ -70,6 +71,8 @@ try {
       '--port',
       String(vitePort),
       '--strictPort',
+      '--configLoader',
+      'native',
     ],
     {
       cwd: root,
@@ -82,12 +85,15 @@ try {
   await until(async () => (await fetch(origin)).ok, 'local Vite startup')
 
   const edge = spawn(
-    'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+    process.platform === 'linux'
+      ? '/usr/bin/chromium'
+      : 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     [
       '--headless=new',
       '--disable-gpu',
       '--no-proxy-server',
       '--disable-background-networking',
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
       '--no-first-run',
       '--no-default-browser-check',
       `--remote-debugging-port=${browserPort}`,
@@ -161,7 +167,7 @@ try {
   screenshotBrowser = screenshot
   const layout = async (name) => {
     const measurements = await evaluate(
-      `({width:innerWidth, documentWidth:document.documentElement.scrollWidth, h1:document.querySelector('h1')?.textContent, nav:getComputedStyle(document.querySelector('aside')).visibility})`,
+      `({width:innerWidth, documentWidth:document.documentElement.scrollWidth, h1:document.querySelector('h1')?.textContent, nav:getComputedStyle(document.querySelector('#dashboard-navigation')).visibility})`,
     )
     record(name, measurements.documentWidth <= measurements.width + 1, measurements)
   }
@@ -171,6 +177,21 @@ try {
       `document.querySelector('h1')?.textContent.includes(${JSON.stringify(heading)})`,
       route,
     )
+  }
+  const verifyTheme = async (theme, viewport, pageName) => {
+    const current = await evaluate('document.documentElement.dataset.theme')
+    if (current !== theme) {
+      await evaluate("document.querySelector('.theme-toggle')?.click()")
+      await ready(
+        `document.documentElement.dataset.theme === ${JSON.stringify(theme)}`,
+        `${viewport} ${pageName} ${theme} theme`,
+      )
+    }
+    record(
+      `${viewport} ${pageName} renders in ${theme} theme`,
+      await evaluate(`document.documentElement.dataset.theme === ${JSON.stringify(theme)}`),
+    )
+    await layout(`${viewport} ${pageName} ${theme} layout`)
   }
 
   await send('Page.enable')
@@ -182,14 +203,63 @@ try {
     deviceScaleFactor: 1,
     mobile: false,
   })
+  await navigate('/login', 'Fiscal operations')
+  record(
+    'Browser title and application metadata use ZohoArmco',
+    await evaluate(
+      `document.title === 'ZohoArmco Dashboard' && document.querySelector('meta[name="application-name"]')?.content === 'ZohoArmco' && document.querySelector('meta[name="description"]')?.content.startsWith('ZohoArmco Dashboard') === true`,
+    ),
+  )
+  record(
+    'Login wordmark uses ZohoArmco',
+    await evaluate(
+      `document.querySelector('.login-brand strong')?.textContent.replace(/\\s+/g, '') === 'ZohoArmco'`,
+    ),
+  )
+  await screenshot('desktop-login')
   await navigate('/overview', 'Overview')
-  await ready(`document.body.innerText.includes('FISCALIZATION REQUESTS')`, 'fixture overview')
+  await ready(
+    `document.body.innerText.toUpperCase().includes('FISCALIZATION REQUESTS')`,
+    'fixture overview',
+  )
   record(
     'Overview explicitly labels demo data',
-    await evaluate(`document.body.innerText.includes('DEMO')`),
+    await evaluate(`document.body.innerText.toUpperCase().includes('DEMO')`),
+  )
+  record(
+    'Sidebar wordmark and footer use ZohoArmco Dashboard',
+    await evaluate(
+      `document.querySelector('#dashboard-navigation .brand strong')?.textContent.replace(/\\s+/g, '') === 'ZohoArmco' && document.querySelector('.footer')?.textContent.includes('ZohoArmco Dashboard') === true`,
+    ),
+  )
+  await evaluate(`document.querySelector('[aria-label="Collapse sidebar"]').click()`)
+  await ready(
+    `document.querySelector('#dashboard-navigation').classList.contains('collapsed')`,
+    'collapsed sidebar branding',
+  )
+  record(
+    'Collapsed sidebar retains the accessible ZohoArmco brand mark',
+    await evaluate(
+      `getComputedStyle(document.querySelector('#dashboard-navigation .brand-mark')).display !== 'none' && document.querySelector('#dashboard-navigation .brand-mark')?.textContent.includes('ZohoArmco Dashboard') === true`,
+    ),
+  )
+  await evaluate(`document.querySelector('[aria-label="Expand sidebar"]').click()`)
+  await ready(
+    `!document.querySelector('#dashboard-navigation').classList.contains('collapsed')`,
+    'expanded sidebar branding',
   )
   await layout('Desktop overview has no page horizontal overflow')
   await screenshot('desktop-overview')
+
+  await navigate('/fiscalization-queue', 'Fiscalization Queue')
+  record(
+    'Desktop queue page keeps demo monitoring unavailable and legacy coverage visible',
+    await evaluate(
+      `document.body.innerText.includes('Queue monitoring is unavailable in demo mode.') && document.body.innerText.includes('Some legacy requests may not appear here.')`,
+    ),
+  )
+  await layout('Desktop fiscalization queue has no page horizontal overflow')
+  await screenshot('desktop-fiscalization-queue-unavailable')
 
   await evaluate(
     `document.querySelector('nav[aria-label="Main navigation"] a[href="/requests"]').click()`,
@@ -207,7 +277,31 @@ try {
     'request drawer',
   )
   record('Request detail opens from fixture row', true)
+  await verifyTheme('light', 'Desktop', 'invoice request detail')
+  await screenshot('desktop-invoice-detail-light')
+  await verifyTheme('dark', 'Desktop', 'invoice request detail')
+  await screenshot('desktop-invoice-detail-dark')
   await screenshot('desktop-request-detail')
+  await evaluate(
+    "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+  )
+  await ready(`!document.querySelector('[role="dialog"]')`, 'request drawer escape')
+  record('Escape closes request details', true)
+
+  await navigate('/requests?kind=credit_note', 'Fiscalization requests')
+  await ready(
+    `document.body.innerText.includes('DEMO-CN-2001')`,
+    'credit-note request fixture rows',
+  )
+  await evaluate(`document.querySelector('tbody tr button').click()`)
+  await ready(
+    `document.querySelector('[role="dialog"]') && document.body.innerText.includes('demo-credit-note-2001')`,
+    'credit-note request drawer',
+  )
+  await verifyTheme('light', 'Desktop', 'credit-note request detail')
+  await screenshot('desktop-credit-note-detail-light')
+  await verifyTheme('dark', 'Desktop', 'credit-note request detail')
+  await screenshot('desktop-credit-note-detail-dark')
   await send('Input.dispatchKeyEvent', {
     type: 'keyDown',
     key: 'Escape',
@@ -220,8 +314,21 @@ try {
     code: 'Escape',
     windowsVirtualKeyCode: 27,
   })
-  await ready(`!document.querySelector('[role="dialog"]')`, 'request drawer escape')
-  record('Escape closes request details', true)
+  await ready(`!document.querySelector('[role="dialog"]')`, 'credit-note request drawer escape')
+
+  await navigate('/events', 'Derived operational events')
+  await ready(
+    `document.body.innerText.includes('Middleware and Gateway logs')`,
+    'desktop operational logs viewer',
+  )
+  await verifyTheme('light', 'Desktop', 'operational logs')
+  await screenshot('desktop-operational-logs-light')
+  await verifyTheme('dark', 'Desktop', 'operational logs')
+  await screenshot('desktop-operational-logs-dark')
+
+  await navigate('/settings', 'Settings')
+  await verifyTheme('light', 'Desktop', 'settings')
+  await screenshot('desktop-settings')
 
   await navigate('/invoices', 'Invoice register')
   await ready(
@@ -238,7 +345,10 @@ try {
   )
 
   await evaluate(`document.querySelector('[aria-label="Collapse sidebar"]').click()`)
-  await ready(`document.querySelector('aside').classList.contains('collapsed')`, 'desktop collapse')
+  await ready(
+    `document.querySelector('#dashboard-navigation').classList.contains('collapsed')`,
+    'desktop collapse',
+  )
   await send('Emulation.setDeviceMetricsOverride', {
     width: 390,
     height: 844,
@@ -251,31 +361,44 @@ try {
     'mobile menu after desktop collapse',
   )
   await ready(
-    `Math.abs(document.querySelector('aside').getBoundingClientRect().left) < 1`,
+    `Math.abs(document.querySelector('#dashboard-navigation').getBoundingClientRect().left) < 1`,
     'expanded mobile sidebar settles onscreen',
   )
   record(
     'Mobile menu expands a previously collapsed desktop sidebar',
     await evaluate(
-      `!document.querySelector('aside').classList.contains('collapsed') && document.querySelector('aside').getBoundingClientRect().width > 200 && Math.abs(document.querySelector('aside').getBoundingClientRect().left) < 1`,
+      `!document.querySelector('#dashboard-navigation').classList.contains('collapsed') && document.querySelector('#dashboard-navigation').getBoundingClientRect().width > 200 && Math.abs(document.querySelector('#dashboard-navigation').getBoundingClientRect().left) < 1`,
     ),
   )
-  await evaluate(`document.querySelector('aside a[href="/settings"]').click()`)
+  await evaluate(`document.querySelector('#dashboard-navigation a[href="/settings"]').click()`)
   await ready(
     `document.querySelector('h1')?.textContent.includes('Settings') && document.querySelector('[aria-label="Open navigation"]').getAttribute('aria-expanded') === 'false'`,
     'mobile settings navigation',
   )
   record('Choosing Settings closes mobile navigation', true)
   await layout('Mobile Settings has no page horizontal overflow')
+  await verifyTheme('light', 'Mobile', 'settings')
+  await screenshot('mobile-settings')
+  await navigate('/fiscalization-queue', 'Fiscalization Queue')
+  record(
+    'Mobile queue page keeps demo monitoring unavailable and coverage visible',
+    await evaluate(
+      `document.body.innerText.includes('Queue monitoring is unavailable in demo mode.') && document.body.innerText.includes('Some legacy requests may not appear here.')`,
+    ),
+  )
+  await layout('Mobile fiscalization queue has no page horizontal overflow')
+  await screenshot('mobile-fiscalization-queue-unavailable')
   await navigate('/overview', 'Overview')
   await ready(
-    `document.body.innerText.includes('FISCALIZATION REQUESTS')`,
+    `document.body.innerText.toUpperCase().includes('FISCALIZATION REQUESTS')`,
     'mobile fixture overview',
   )
   await layout('Mobile overview has no page horizontal overflow')
   record(
     'Mobile closed navigation is hidden',
-    await evaluate(`getComputedStyle(document.querySelector('aside')).visibility === 'hidden'`),
+    await evaluate(
+      `getComputedStyle(document.querySelector('#dashboard-navigation')).visibility === 'hidden'`,
+    ),
   )
   await screenshot('mobile-overview')
   await evaluate(`document.querySelector('[aria-label="Open navigation"]').click()`)
@@ -284,23 +407,20 @@ try {
     'mobile menu open',
   )
   await ready(
-    `Math.abs(document.querySelector('aside').getBoundingClientRect().left) < 1`,
+    `Math.abs(document.querySelector('#dashboard-navigation').getBoundingClientRect().left) < 1`,
     'mobile navigation animation settles onscreen',
   )
   record('Mobile navigation opens with accessible expanded state', true)
+  record(
+    'Expanded mobile navigation displays ZohoArmco branding',
+    await evaluate(
+      `document.querySelector('#dashboard-navigation .brand strong')?.textContent.replace(/\\s+/g, '') === 'ZohoArmco'`,
+    ),
+  )
   await screenshot('mobile-navigation')
-  await send('Input.dispatchKeyEvent', {
-    type: 'keyDown',
-    key: 'Escape',
-    code: 'Escape',
-    windowsVirtualKeyCode: 27,
-  })
-  await send('Input.dispatchKeyEvent', {
-    type: 'keyUp',
-    key: 'Escape',
-    code: 'Escape',
-    windowsVirtualKeyCode: 27,
-  })
+  await evaluate(
+    "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+  )
   await ready(
     `document.querySelector('[aria-label="Open navigation"]').getAttribute('aria-expanded') === 'false'`,
     'mobile menu close',
@@ -311,7 +431,7 @@ try {
   )
   await evaluate(`document.querySelector('[aria-label="Open navigation"]').click()`)
   await ready(
-    `Math.abs(document.querySelector('aside').getBoundingClientRect().left) < 1`,
+    `Math.abs(document.querySelector('#dashboard-navigation').getBoundingClientRect().left) < 1`,
     'mobile navigation settles before request selection',
   )
   await evaluate(
@@ -340,9 +460,56 @@ try {
   )
   await layout('Mobile request table scroll stays contained')
   await screenshot('mobile-requests')
+  await evaluate(`document.querySelector('tbody tr button').click()`)
+  await ready(
+    `document.querySelector('[role="dialog"]') && document.body.innerText.includes('demo-invoice-1001')`,
+    'mobile request drawer',
+  )
+  await verifyTheme('light', 'Mobile', 'invoice request detail')
+  await screenshot('mobile-invoice-detail-light')
+  await verifyTheme('dark', 'Mobile', 'invoice request detail')
+  await screenshot('mobile-invoice-detail-dark')
+  await send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27,
+  })
+  await send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: 'Escape',
+    code: 'Escape',
+    windowsVirtualKeyCode: 27,
+  })
+  await ready(`!document.querySelector('[role="dialog"]')`, 'mobile request drawer escape')
+  await navigate('/requests?kind=credit_note', 'Fiscalization requests')
+  await ready(
+    `document.body.innerText.includes('DEMO-CN-2001')`,
+    'mobile credit-note request fixture rows',
+  )
+  await evaluate(`document.querySelector('tbody tr button').click()`)
+  await ready(
+    `document.querySelector('[role="dialog"]') && document.body.innerText.includes('demo-credit-note-2001')`,
+    'mobile credit-note request drawer',
+  )
+  await verifyTheme('light', 'Mobile', 'credit-note request detail')
+  await screenshot('mobile-credit-note-detail-light')
+  await verifyTheme('dark', 'Mobile', 'credit-note request detail')
+  await screenshot('mobile-credit-note-detail-dark')
+  await evaluate(
+    "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))",
+  )
+  await ready(`!document.querySelector('[role="dialog"]')`, 'mobile credit-note drawer escape')
   await navigate('/credit-notes', 'Credit-note register')
   await layout('Mobile credit-note register has no page horizontal overflow')
   await screenshot('mobile-credit-notes-unavailable')
+  await navigate('/events', 'Derived operational events')
+  await ready(
+    `document.body.innerText.includes('Middleware and Gateway logs')`,
+    'mobile operational logs viewer',
+  )
+  await verifyTheme('light', 'Mobile', 'operational logs')
+  await verifyTheme('dark', 'Mobile', 'operational logs')
   await navigate('/requests?from=2026-02-30', 'Fiscalization requests')
   await ready(`!!document.querySelector('[role="alert"]')`, 'invalid date alert')
   record(
@@ -379,6 +546,59 @@ try {
       headingActions.every((action) => action.fontSize > 0 && action.width > 20),
       headingActions,
     )
+  }
+  for (const width of [360, 390, 768, 1024, 1280, 1440, 1920, 2560]) {
+    await send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height: 1000,
+      deviceScaleFactor: 1,
+      mobile: width <= 768,
+    })
+    for (const [route, heading] of [
+      ['/overview', 'Overview'],
+      ['/requests', 'Fiscalization requests'],
+      ['/fiscalization-queue', 'Fiscalization Queue'],
+      ['/invoices', 'Invoice register'],
+    ]) {
+      await navigate(route, heading)
+      const measurements = await evaluate(
+        `(() => {
+          const rect = (selector) => {
+            const element = document.querySelector(selector)
+            if (!element) return null
+            const { left, right, width: elementWidth } = element.getBoundingClientRect()
+            return { left, right, width: elementWidth }
+          }
+          const navigation = document.querySelector('#dashboard-navigation')
+          return {
+            viewport: innerWidth,
+            document: document.documentElement.scrollWidth,
+            heading: document.querySelector('h1')?.textContent,
+            frame: rect('.app-frame'),
+            mainColumn: rect('.main-column'),
+            topbar: rect('.topbar'),
+            page: rect('#dashboard-content'),
+            navigationVisible: getComputedStyle(navigation).visibility !== 'hidden',
+            navigation: rect('#dashboard-navigation'),
+          }
+        })()`,
+      )
+      const withinViewport = (box) =>
+        box && box.left >= -1 && box.right <= width + 1 && box.width > 0
+      const shellAndPageFit =
+        measurements.viewport === width &&
+        measurements.document <= width + 1 &&
+        withinViewport(measurements.frame) &&
+        withinViewport(measurements.mainColumn) &&
+        withinViewport(measurements.topbar) &&
+        withinViewport(measurements.page) &&
+        (!measurements.navigationVisible || withinViewport(measurements.navigation))
+      record(
+        `${width}px ${route} shell and page fit without horizontal overflow`,
+        shellAndPageFit,
+        measurements,
+      )
+    }
   }
   record('No uncaught browser runtime exceptions', exceptions.length === 0, exceptions)
   record('Demo never called an API endpoint', apiRequests.length === 0, apiRequests)
