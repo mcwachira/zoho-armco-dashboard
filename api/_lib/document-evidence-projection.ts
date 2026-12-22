@@ -4,6 +4,10 @@ import type {
   DocumentPage,
   DocumentPageUpstream,
 } from '../../src/features/api/document-contracts.js'
+import {
+  safeFiscalizationErrorCategory,
+  safeRecordedFiscalizationMessage,
+} from '../../src/features/api/diagnostic-safety.js'
 
 /** These command identities are present in the checked-in G03 workflows. */
 const commandNames = new Set([
@@ -44,6 +48,14 @@ const writebackStatuses = new Set([
   'failed',
   'outcome_unknown',
 ])
+const upstreamWritebackStatusMap: Readonly<Record<string, string>> = {
+  NOT_STARTED: 'not_attempted',
+  PENDING: 'pending',
+  IN_PROGRESS: 'in_progress',
+  SUCCEEDED: 'succeeded',
+  FAILED: 'failed',
+  OUTCOME_UNKNOWN: 'outcome_unknown',
+}
 const transmissionStatuses = new Set(['TRANSMISSION_PENDING', 'TRANSMISSION_CONFIRMED'])
 const reconciliationStatuses = new Set([
   'MATCH',
@@ -53,6 +65,15 @@ const reconciliationStatuses = new Set([
   'INVALID_KRA_URL',
   'MISSING_INVOICE_NO',
   'NOT_AVAILABLE',
+])
+const documentReconciliationStatuses = new Set(['CONFIRMED', 'PENDING'])
+const attemptOutcomes = new Set(['succeeded', 'failed', 'outcome_unknown'])
+const attemptStatuses = new Set([...fiscalStatuses, 'succeeded', 'failed', 'outcome_unknown'])
+const creditNoteStages = new Set([
+  'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+  'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+  'CREDIT_NOTE_LINE',
+  'device',
 ])
 const timestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/
 const requestIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/
@@ -83,6 +104,22 @@ function safeTimestamp(value: string | null | undefined) {
 
 function safeReceipt(value: string | null | undefined) {
   return value && receiptNumberPattern.test(value) ? value : undefined
+}
+
+function safeDiagnostic(value: string | null | undefined) {
+  return safeFiscalizationErrorCategory(value)
+}
+
+function safeTechnicalMessage(value: string | null | undefined) {
+  return safeRecordedFiscalizationMessage(value)
+}
+
+function safeDocumentReference(value: string | null | undefined) {
+  return typeof value === 'string' &&
+    value.length <= 128 &&
+    /^[A-Za-z0-9][A-Za-z0-9 _./-]*$/.test(value)
+    ? value
+    : undefined
 }
 
 /**
@@ -182,19 +219,61 @@ function projectFiscalizationRequest(
   const status = enumValue(value.status, fiscalStatuses)
   const executionStatus = enumValue(value.executionStatus, fiscalStatuses)
   const deviceOutcome = enumValue(value.deviceOutcome, fiscalStatuses)
-  const kraTransmissionStatus = enumValue(value.kraTransmissionStatus, transmissionStatuses)
-  const writebackStatus = enumValue(value.writebackStatus, writebackStatuses)
+  const kraTransmissionStatus = enumValue(
+    value.kraTransmissionStatus ?? value.transmissionStatus,
+    transmissionStatuses,
+  )
+  const writebackStatus = enumValue(
+    upstreamWritebackStatusMap[value.writebackStatus ?? ''] ?? value.writebackStatus,
+    writebackStatuses,
+  )
+  const reconciliationStatus = enumValue(value.reconciliationStatus, documentReconciliationStatuses)
+  const attemptCount =
+    typeof value.attemptCount === 'number' &&
+    Number.isSafeInteger(value.attemptCount) &&
+    value.attemptCount >= 0
+      ? value.attemptCount
+      : undefined
   const requestId =
     value.requestId && requestIdPattern.test(value.requestId) ? value.requestId : undefined
-  const cuReceiptNumber = safeReceipt(value.cuReceiptNumber)
-  const kraQrUrl = safeKraUrl(value.kraQrUrl)
+  const cuReceiptNumber = safeReceipt(value.cuReceiptNumber ?? value.receiptNumber)
+  const kraQrUrl = safeKraUrl(value.kraQrUrl ?? value.qrCode)
   const fiscalizedAt = safeTimestamp(value.fiscalizedAt)
   const submittedAt = safeTimestamp(value.submittedAt)
   const startedAt = safeTimestamp(value.startedAt)
   const completedAt = safeTimestamp(value.completedAt)
   const commandSequence = projectCommands(value.commandSequence)
   const attempts = value.attempts?.map((attempt) => {
-    const attemptStatus = enumValue(attempt.status, fiscalStatuses)
+    const attemptStatus = enumValue(
+      'status' in attempt ? attempt.status : undefined,
+      attemptStatuses,
+    )
+    const outcome =
+      typeof attempt === 'object' && attempt !== null && 'outcome' in attempt
+        ? enumValue(attempt.outcome, attemptOutcomes)
+        : undefined
+    const stage =
+      typeof attempt === 'object' && attempt !== null && 'stage' in attempt
+        ? typeof attempt.stage === 'string' && creditNoteStages.has(attempt.stage)
+          ? attempt.stage
+          : undefined
+        : undefined
+    const errorCode =
+      typeof attempt === 'object' && attempt !== null && 'errorCode' in attempt
+        ? safeDiagnostic(attempt.errorCode)
+        : undefined
+    const errorMessage =
+      typeof attempt === 'object' && attempt !== null && 'errorMessage' in attempt
+        ? safeTechnicalMessage(attempt.errorMessage)
+        : undefined
+    const errorCategory =
+      typeof attempt === 'object' && attempt !== null && 'errorCategory' in attempt
+        ? safeDiagnostic(attempt.errorCategory)
+        : undefined
+    const errorDetails =
+      typeof attempt === 'object' && attempt !== null && 'errorDetails' in attempt
+        ? safeTechnicalMessage(attempt.errorDetails)
+        : undefined
     const attemptNumber =
       typeof attempt.attemptNumber === 'number' &&
       Number.isSafeInteger(attempt.attemptNumber) &&
@@ -209,10 +288,18 @@ function projectFiscalizationRequest(
           : undefined
     const attemptStartedAt = safeTimestamp(attempt.startedAt)
     const attemptCompletedAt = safeTimestamp(attempt.completedAt)
-    const commandSequence = projectCommands(attempt.commandSequence)
+    const commandSequence = projectCommands(
+      'commandSequence' in attempt ? attempt.commandSequence : undefined,
+    )
     return {
       ...(attemptNumber !== undefined ? { attemptNumber } : {}),
       ...(attemptStatus ? { status: attemptStatus } : {}),
+      ...(outcome ? { outcome } : {}),
+      ...(stage ? { stage } : {}),
+      ...(errorCode ? { errorCode } : {}),
+      ...(errorMessage ? { errorMessage } : {}),
+      ...(errorCategory ? { errorCategory } : {}),
+      ...(errorDetails ? { errorDetails } : {}),
       ...(attemptStartedAt ? { startedAt: attemptStartedAt } : {}),
       ...(attemptCompletedAt ? { completedAt: attemptCompletedAt } : {}),
       ...(commandSequence ? { commandSequence } : {}),
@@ -222,6 +309,27 @@ function projectFiscalizationRequest(
   const deviceValues = projectReceiptValues(value.deviceValues)
   const writebackValues = projectReceiptValues(value.writebackValues)
   const reconciliation = projectReconciliation(value.reconciliation)
+  const errorCategory = safeDiagnostic(value.errorCategory)
+  const errorDetails = safeTechnicalMessage(value.errorDetails)
+  const outcomeUnknownReason = safeTechnicalMessage(value.outcomeUnknownReason)
+  const capabilityBlockers = value.capabilityBlockers?.flatMap((blocker) => {
+    const safe = safeDiagnostic(blocker)
+    return safe ? [safe] : []
+  })
+  const originalInvoice = value.originalInvoice
+    ? {
+        ...(value.originalInvoice.zohoInvoiceId &&
+        requestIdPattern.test(value.originalInvoice.zohoInvoiceId)
+          ? { zohoInvoiceId: value.originalInvoice.zohoInvoiceId }
+          : {}),
+        ...(value.originalInvoice.invoiceNumber
+          ? { invoiceNumber: safeDocumentReference(value.originalInvoice.invoiceNumber) }
+          : {}),
+        ...(value.originalInvoice.cuReceiptNumber
+          ? { cuReceiptNumber: safeReceipt(value.originalInvoice.cuReceiptNumber) }
+          : {}),
+      }
+    : undefined
   const snapshot = value.snapshot
     ? {
         ...(value.snapshot.capturedAt && timestampPattern.test(value.snapshot.capturedAt)
@@ -252,6 +360,13 @@ function projectFiscalizationRequest(
     ...(deviceOutcome ? { deviceOutcome } : {}),
     ...(kraTransmissionStatus ? { kraTransmissionStatus } : {}),
     ...(writebackStatus ? { writebackStatus } : {}),
+    ...(reconciliationStatus ? { reconciliationStatus } : {}),
+    ...(attemptCount !== undefined ? { attemptCount } : {}),
+    ...(errorCategory ? { errorCategory } : {}),
+    ...(errorDetails ? { errorDetails } : {}),
+    ...(outcomeUnknownReason ? { outcomeUnknownReason } : {}),
+    ...(capabilityBlockers?.length ? { capabilityBlockers } : {}),
+    ...(originalInvoice ? { originalInvoice } : {}),
     ...(submittedAt ? { submittedAt } : {}),
     ...(startedAt ? { startedAt } : {}),
     ...(completedAt ? { completedAt } : {}),

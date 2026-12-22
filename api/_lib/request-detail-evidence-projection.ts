@@ -1,14 +1,17 @@
 import type { SafeFiscalizationFailureDiagnostic } from '../../src/features/api/failure-diagnostic.js'
 import { failureDiagnosticSchema } from '../../src/features/api/failure-diagnostic.js'
+import {
+  safeFiscalizationErrorCategory,
+  safeRecordedFiscalizationMessage,
+  safeDiagnosticText,
+} from '../../src/features/api/diagnostic-safety.js'
 
-const commands = new Set([
-  'OpenInvoiceWithCustomerData',
-  'OpenCreditNoteWithFreeCustomerData',
-  'SellPLUfromExtDB',
-  'CloseReceipt',
-  'CancelReceipt',
+const stages = new Set([
+  'device',
+  'CREDIT_NOTE_LINE',
+  'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+  'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
 ])
-const stages = new Set(['device', 'CREDIT_NOTE_LINE'])
 const outcomes = new Set(['succeeded', 'failed', 'outcome_unknown'])
 const creditStatuses = new Set([
   'SUCCEEDED',
@@ -18,7 +21,6 @@ const creditStatuses = new Set([
   'failed',
   'outcome_unknown',
 ])
-const commandOutcomes = new Set(['rejected', 'unknown', 'failed_before_transmission'])
 const etimsAttemptTypes = new Set(['poll', 'report_invoice'])
 const etimsAttemptOutcomes = new Set([
   'accepted',
@@ -45,6 +47,106 @@ const writebackStates = new Set([
   'failed',
   'outcome_unknown',
 ])
+const deviceEvidenceScalars = [
+  'commandName',
+  'outcome',
+  'httpStatus',
+  'resultCode',
+  'errorCode',
+  'errorMessage',
+  'errorDetails',
+  'finalCommandOutcome',
+  'startedAt',
+  'responseObservedAt',
+  'attemptNumber',
+  'commandSequence',
+  'productLineNumber',
+  'lineNumber',
+] as const
+const deviceArgumentKeys = [
+  'NamePLU',
+  'name',
+  'itemName',
+  'SKU',
+  'sku',
+  'ProductCode',
+  'productCode',
+  'lineNumber',
+  'LineNumber',
+  'Price',
+  'price',
+  'MeasureUnit',
+  'measureUnit',
+  'unit',
+  'OptionVATClass',
+  'vatClass',
+  'VATGrRate',
+  'vatRate',
+  'Quantity',
+  'quantity',
+  'DiscAddP',
+  'Discount',
+  'discount',
+  'DiscountAmount',
+  'discountAmount',
+] as const
+const deviceErrorKeys = [
+  'name',
+  'type',
+  'code',
+  'errorCode',
+  'errorCategory',
+  'errorMessage',
+  'exceptionCategory',
+  'exceptionName',
+  'exceptionMessage',
+  'message',
+  'resultCode',
+  'parsedDeviceResultCode',
+  'httpStatus',
+  'STE1',
+  'ste1',
+  'STE2',
+  'ste2',
+  'FPLibErrorCode',
+  'fpLibErrorCode',
+  'FPException',
+  'transportReason',
+  'finalCommandOutcome',
+] as const
+const deviceOutcomeKeys = [
+  'open',
+  'failingStage',
+  'failedCommandTransmitted',
+  'closeAttempted',
+  'closeCommandTransmitted',
+  'receiptOutcome',
+] as const
+const diagnosticEvidenceKeys = [
+  'stage',
+  'commandName',
+  'errorCode',
+  'errorCategory',
+  'exceptionName',
+  'exceptionMessage',
+  'FPException',
+  'finalCommandOutcome',
+  'FPLibErrorCode',
+  'STE1',
+  'STE2',
+  'sku',
+  'itemName',
+  'sourceTaxTreatment',
+  'fiscalTaxTreatment',
+  'suspectedCause',
+  'parsedDeviceResultCode',
+  'sourceVatPercentage',
+  'fiscalVatRate',
+  'customerHsCodePresent',
+  'existingOpenReceiptEvidence',
+  'customerPinEvidence',
+  'attemptNumber',
+] as const
 const snapshotDecimalPattern = /^-?\d{1,16}(?:\.\d{1,6})?$/
 const snapshotDatePattern = /^\d{4}-\d{2}-\d{2}$/
 const snapshotCurrencyPattern = /^[A-Z]{3}$/
@@ -52,6 +154,64 @@ type RecordValue = Record<string, unknown>
 const record = (value: unknown): RecordValue =>
   value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as RecordValue) : {}
 const records = (value: unknown): RecordValue[] => (Array.isArray(value) ? value.map(record) : [])
+
+function safeCommandScalar(value: unknown): string | number | boolean | null | undefined {
+  if (value === null || typeof value === 'boolean') return value
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined
+  if (typeof value === 'string' && value.length <= 500) return safeDiagnosticText(value)
+  return undefined
+}
+
+function safeCommandString(value: unknown): string | null {
+  const safe = safeCommandScalar(value)
+  return typeof safe === 'string' ? safe : null
+}
+
+function projectAllowedScalars(value: unknown, keys: readonly string[]): RecordValue | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const source = value as RecordValue
+  const projected: RecordValue = {}
+  for (const key of keys) {
+    if (!Object.hasOwn(source, key)) continue
+    const safe = safeCommandScalar(source[key])
+    if (safe !== undefined) projected[key] = safe
+  }
+  return projected
+}
+
+function projectDeviceOutcome(value: unknown): RecordValue | undefined {
+  return projectAllowedScalars(value, deviceOutcomeKeys)
+}
+
+function projectDeviceEvidence(value: unknown): RecordValue[] {
+  if (!Array.isArray(value)) return []
+  return value.slice(0, 50).flatMap((entry) => {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return []
+    const source = entry as RecordValue
+    const projected: RecordValue = {
+      command: safeCommandString(source['command']),
+      status: safeCommandString(source['status']),
+      stage: safeCommandString(source['stage']),
+      errorCategory: safeCommandString(source['errorCategory']),
+    }
+    for (const key of deviceEvidenceScalars) {
+      if (!Object.hasOwn(source, key)) continue
+      const safe = safeCommandScalar(source[key])
+      if (safe !== undefined) projected[key] = safe
+    }
+    const args = projectAllowedScalars(source['arguments'], deviceArgumentKeys)
+    if (args) projected['arguments'] = args
+    const error = source['error']
+    if (typeof error === 'string') {
+      const safe = safeCommandScalar(error)
+      if (safe !== undefined) projected['error'] = safe
+    } else {
+      const safeError = projectAllowedScalars(error, deviceErrorKeys)
+      if (safeError && Object.keys(safeError).length) projected['error'] = safeError
+    }
+    return [projected]
+  })
+}
 
 function safeSnapshotDecimal(value: unknown) {
   return typeof value === 'string' && value.length <= 24 && snapshotDecimalPattern.test(value)
@@ -77,35 +237,22 @@ function projectDiagnostic(value: unknown): SafeFiscalizationFailureDiagnostic |
   const diagnostic = parsed.data
   const sourceEvidence = record(diagnostic['evidence'])
   const evidence: RecordValue = {}
-  for (const key of [
-    'parsedDeviceResultCode',
-    'sourceVatPercentage',
-    'fiscalVatRate',
-    'attemptNumber',
-  ]) {
+  for (const key of diagnosticEvidenceKeys) {
     const field = sourceEvidence[key]
-    if (typeof field !== 'number' || !Number.isFinite(field)) continue
-    if (key === 'parsedDeviceResultCode' && Number.isInteger(field) && field >= 0 && field <= 9999)
-      evidence[key] = field
-    if ((key === 'sourceVatPercentage' || key === 'fiscalVatRate') && field >= 0 && field <= 100)
-      evidence[key] = field
-    if (key === 'attemptNumber' && Number.isInteger(field) && field >= 1 && field <= 1000)
-      evidence[key] = field
+    if (typeof field === 'number' && Number.isFinite(field)) evidence[key] = field
+    else if (typeof field === 'string' && field.length <= 500)
+      evidence[key] = safeDiagnosticText(field)
   }
-  if (
-    typeof sourceEvidence['commandName'] === 'string' &&
-    commands.has(sourceEvidence['commandName'])
-  )
-    evidence['commandName'] = sourceEvidence['commandName']
-  if (
-    typeof sourceEvidence['finalCommandOutcome'] === 'string' &&
-    commandOutcomes.has(sourceEvidence['finalCommandOutcome'])
-  )
-    evidence['finalCommandOutcome'] = sourceEvidence['finalCommandOutcome']
   return {
     category: diagnostic['category'],
     evidenceConfidence: diagnostic['evidenceConfidence'],
     causeConfidence: diagnostic['causeConfidence'],
+    summary: safeDiagnosticText(diagnostic['summary']),
+    ...(diagnostic['observedFailure'] !== undefined
+      ? { observedFailure: safeDiagnosticText(diagnostic['observedFailure']) }
+      : {}),
+    explanation: safeDiagnosticText(diagnostic['explanation']),
+    guidance: safeDiagnosticText(diagnostic['guidance']),
     fiscalOutcome: diagnostic['fiscalOutcome'],
     ...(typeof diagnostic['reconciliationState'] === 'string' &&
     reconciliationStates.has(diagnostic['reconciliationState'])
@@ -162,6 +309,14 @@ function projectWriteback(value: unknown) {
   }
 }
 
+function projectError(value: unknown) {
+  if (value === null || value === undefined) return null
+  const error = record(value)
+  const code = safeFiscalizationErrorCategory(error['code']) ?? null
+  const message = safeRecordedFiscalizationMessage(error['message']) ?? null
+  return code || message ? { code, message } : null
+}
+
 export function projectInvoiceRequestDetail(value: unknown) {
   const request = record(record(value)['request'])
   const manualReview = record(request['manualReview'])
@@ -170,7 +325,7 @@ export function projectInvoiceRequestDetail(value: unknown) {
   return {
     request: {
       ...request,
-      lastError: request['lastError'] ? { code: null, message: null } : null,
+      lastError: projectError(request['lastError']),
       failureDiagnostic: projectDiagnostic(request['failureDiagnostic']),
       snapshot: projectInvoiceSnapshot(request['snapshot']),
       attempts: records(request['attempts']).map((attempt) => ({
@@ -181,8 +336,8 @@ export function projectInvoiceRequestDetail(value: unknown) {
           typeof attempt['outcome'] === 'string' && outcomes.has(attempt['outcome'])
             ? attempt['outcome']
             : null,
-        errorCode: null,
-        errorMessage: null,
+        errorCode: safeFiscalizationErrorCategory(attempt['errorCode']) ?? null,
+        errorMessage: safeRecordedFiscalizationMessage(attempt['errorMessage']) ?? null,
       })),
       manualReview: request['manualReview']
         ? {
@@ -226,11 +381,14 @@ export function projectInvoiceRequestDetail(value: unknown) {
 export function projectCreditNoteRequestDetail(value: unknown) {
   const request = record(record(value)['request'])
   const snapshot = record(request['snapshot'])
+  const { deviceOutcome: rawDeviceOutcome, ...requestWithoutDeviceOutcome } = request
+  const deviceOutcome = projectDeviceOutcome(rawDeviceOutcome)
   return {
     request: {
-      ...request,
-      lastError: request['lastError'] ? { code: null, message: null } : null,
+      ...requestWithoutDeviceOutcome,
+      lastError: projectError(request['lastError']),
       failureDiagnostic: projectDiagnostic(request['failureDiagnostic']),
+      ...(deviceOutcome && Object.keys(deviceOutcome).length ? { deviceOutcome } : {}),
       snapshot: {
         // The request's top-level documentNumber remains authoritative.
         documentNumber: null,
@@ -255,20 +413,10 @@ export function projectCreditNoteRequestDetail(value: unknown) {
             : null,
         startedAt: attempt['startedAt'],
         completedAt: attempt['completedAt'],
-        errorCategory: null,
-        errorDetails: null,
+        errorCategory: safeFiscalizationErrorCategory(attempt['errorCategory']) ?? null,
+        errorDetails: safeRecordedFiscalizationMessage(attempt['errorDetails']) ?? null,
         failureDiagnostic: projectDiagnostic(attempt['failureDiagnostic']),
-        deviceEvidence: records(attempt['deviceEvidence']).map((evidence) => ({
-          command:
-            typeof evidence['command'] === 'string' && commands.has(evidence['command'])
-              ? evidence['command']
-              : null,
-          status: ['response_received', 'command_error'].includes(String(evidence['status']))
-            ? evidence['status']
-            : null,
-          stage: safeStage(evidence['stage']),
-          errorCategory: null,
-        })),
+        deviceEvidence: projectDeviceEvidence(attempt['deviceEvidence']),
       })),
       writeback: projectWriteback(request['writeback']),
       diagnostics: records(request['diagnostics']).map((diagnostic) => ({

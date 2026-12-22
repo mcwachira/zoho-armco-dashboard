@@ -12,7 +12,7 @@ import {
   projectInvoiceRequestDetail,
 } from '../../../api/_lib/request-detail-evidence-projection'
 import { projectDocumentDetailEvidence } from '../../../api/_lib/document-evidence-projection'
-import { documentDetailUpstreamSchema } from './document-contracts'
+import { documentDetailSchema, documentDetailUpstreamSchema } from './document-contracts'
 
 vi.mock('@/lib/auth/AuthProvider', () => ({ useAuth: () => ({ user: { role: 'viewer' } }) }))
 
@@ -69,6 +69,130 @@ afterEach(() => {
 })
 
 describe('browser document evidence privacy boundary', () => {
+  it('renders CN031375-style evidence and the complete expandable attempt history', async () => {
+    const stages = [
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+    ]
+    const attemptTimes = [
+      ['2026-12-21T12:04:53.982Z', '2026-12-21T12:04:55.467Z'],
+      ['2026-12-21T12:05:14.132Z', '2026-12-21T12:05:14.185Z'],
+      ['2026-12-21T12:06:07.683Z', '2026-12-21T12:06:07.736Z'],
+      ['2026-12-21T12:07:47.539Z', '2026-12-21T12:07:47.585Z'],
+      ['2026-12-21T12:47:52.477Z', '2026-12-21T12:47:53.976Z'],
+      ['2026-12-21T12:48:09.677Z', '2026-12-21T12:48:09.730Z'],
+      ['2026-12-21T12:50:34.768Z', '2026-12-21T12:50:36.285Z'],
+      ['2026-12-21T12:50:52.868Z', '2026-12-21T12:50:52.918Z'],
+      ['2026-12-21T12:52:04.640Z', '2026-12-21T12:52:04.696Z'],
+      ['2026-12-21T12:53:02.434Z', '2026-12-21T12:53:02.488Z'],
+      ['2026-12-21T12:58:59.598Z', '2026-12-21T12:59:01.107Z'],
+      ['2026-12-21T13:07:02.166Z', '2026-12-21T13:07:03.670Z'],
+      ['2026-12-21T13:10:39.715Z', '2026-12-21T13:10:41.243Z'],
+    ]
+    const attempts = stages.map((stage, index) => ({
+      attemptNumber: index + 1,
+      stage,
+      status: 'failed',
+      startedAt: attemptTimes[index]![0],
+      completedAt: attemptTimes[index]![1],
+      errorCategory: 'device_rejection_40',
+      errorDetails: 'ZFPLabServer command failed with result code 40.',
+    }))
+    const upstream = documentDetailUpstreamSchema.parse({
+      documentType: 'credit_note',
+      zohoDocumentId: 'credit-note-synthetic-031375',
+      document: {
+        creditnote_id: 'credit-note-synthetic-031375',
+        creditnote_number: 'CN-SYNTHETIC-031375',
+        invoice_id: 'invoice-synthetic-12950',
+        invoice_number: 'N-SYNTHETIC-12950',
+        date: '2026-12-21',
+        currency_code: 'KES',
+        total_credits_used: 12,
+        line_items: [
+          {
+            line_item_id: 'line-synthetic-1',
+            item_id: 'item-synthetic-1',
+            name: 'Synthetic service',
+            description: 'Synthetic line description',
+            quantity: '1',
+            rate: '7754.3103',
+            item_total: '7754.31',
+            tax_name: 'VAT',
+            tax_percentage: '16',
+          },
+        ],
+      },
+      fiscalizationRequest: {
+        requestId: 'credit-note-request-synthetic-031375',
+        status: 'RECONCILIATION_REQUIRED',
+        reconciliationStatus: 'PENDING',
+        writebackStatus: 'NOT_STARTED',
+        errorCategory: 'device_rejection_40',
+        errorDetails: 'ZFPLabServer command failed with result code 40.',
+        capabilityBlockers: [],
+        manualReview: null,
+        originalInvoice: {
+          zohoInvoiceId: 'invoice-synthetic-12950',
+          invoiceNumber: 'N-SYNTHETIC-12950',
+          cuReceiptNumber: '0110162170000105405',
+        },
+        receiptNumber: null,
+        qrCode: null,
+        fiscalizedAt: null,
+        attemptCount: 13,
+        attempts,
+      },
+    })
+    const data = documentDetailSchema.parse(projectDocumentDetailEvidence(upstream))
+    const { DocumentDetailView } = await import('./DocumentDetailView')
+    render(
+      <MemoryRouter>
+        <DocumentDetailView data={data} kind="credit_note" showBooksLink={false} />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Fiscalization requires reconciliation')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'The available evidence does not establish the underlying cause or whether a fiscal receipt was issued. Review the recorded attempts and reconciliation evidence before submitting another physical fiscalization request.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByText('ZFPLabServer command failed with result code 40.').length,
+    ).toBeGreaterThan(0)
+    expect(screen.getByText('0110162170000105405')).toBeInTheDocument()
+    expect(
+      screen.getByRole('link', { name: 'Open original invoice N-SYNTHETIC-12950' }),
+    ).toHaveAttribute('href', '/invoices?id=invoice-synthetic-12950')
+    expect(screen.getByText('Synthetic line description')).toBeInTheDocument()
+    expect(screen.getByText('Credits used')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByText('Show 13 recorded attempts'))
+    const history = screen.getByRole('region', { name: 'Attempt history table' })
+    expect(within(history).getAllByRole('row')).toHaveLength(14)
+    expect(within(history).getAllByText('failed')).toHaveLength(13)
+    expect(within(history).getAllByText('Credit-note outcome uncertain')).toHaveLength(6)
+    expect(
+      within(history).getAllByText('Credit note rejected before receipt opening'),
+    ).toHaveLength(7)
+    expect(within(history).getAllByText('device_rejection_40')).toHaveLength(13)
+    expect(
+      within(history).getAllByText('ZFPLabServer command failed with result code 40.'),
+    ).toHaveLength(13)
+  })
+
   it('keeps BFF-projected detail safe through the real browser query, cache, and expandable DOM', async () => {
     const bytes = JSON.stringify(safeDetailResponse)
     for (const sentinel of sentinels) expect(bytes).not.toContain(sentinel)
@@ -113,7 +237,7 @@ describe('browser document evidence privacy boundary', () => {
     )
   })
 
-  it('keeps invoice errors and diagnostics out of the network body, cache, and drawer', async () => {
+  it('renders safe invoice diagnostic prose while excluding unsafe error text from the body, cache, and drawer', async () => {
     const lastErrorSentinel = 'BRASS-VIOLET-LANTERN-e26e384a9a9a'
     const diagnosticSentinels = [
       'MARBLE-ORCHID-6a9016b2411e',
@@ -137,7 +261,7 @@ describe('browser document evidence privacy boundary', () => {
     const responseBody = projectInvoiceRequestDetail({ request })
     const serialized = JSON.stringify(responseBody)
     expect(serialized).not.toContain(lastErrorSentinel)
-    for (const sentinel of diagnosticSentinels) expect(serialized).not.toContain(sentinel)
+    for (const sentinel of diagnosticSentinels) expect(serialized).toContain(sentinel)
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
@@ -169,18 +293,19 @@ describe('browser document evidence privacy boundary', () => {
     )
     const diagnostics = await screen.findByRole('region', { name: 'Processing diagnostics' })
     expect(within(diagnostics).getByText('Device rejection')).toBeInTheDocument()
-    expect(within(diagnostics).getByText(/Unrestricted diagnostic text is omitted/)).toBeVisible()
-    expect(within(diagnostics).getByText('Omitted from this response.')).toBeVisible()
+    expect(within(diagnostics).getByText(diagnosticSentinels[0]!)).toBeVisible()
+    expect(within(diagnostics).getByText(diagnosticSentinels[1]!)).toBeVisible()
+    expect(within(diagnostics).getByText(diagnosticSentinels[2]!)).toBeVisible()
+    expect(within(diagnostics).getByText(diagnosticSentinels[3]!)).toBeVisible()
     await waitFor(() => {
       const cached = client.getQueryData(apiQueryKeys.dashboardInvoice(fixture.request.requestId))
       expect(cached).toBeDefined()
       expect(JSON.stringify(cached)).not.toContain(lastErrorSentinel)
-      for (const sentinel of diagnosticSentinels)
-        expect(JSON.stringify(cached)).not.toContain(sentinel)
+      for (const sentinel of diagnosticSentinels) expect(JSON.stringify(cached)).toContain(sentinel)
     })
     const dom = document.body.textContent ?? ''
     expect(dom).not.toContain(lastErrorSentinel)
-    for (const sentinel of diagnosticSentinels) expect(dom).not.toContain(sentinel)
+    for (const sentinel of diagnosticSentinels) expect(dom).toContain(sentinel)
     await userEvent.click(
       screen.getByRole('button', { name: `Copy request ID ${fixture.request.requestId}` }),
     )
@@ -265,7 +390,7 @@ describe('browser document evidence privacy boundary', () => {
     )
   })
 
-  it('keeps credit-note attempt text out of the network body, cache, and drawer', async () => {
+  it('excludes unsafe credit-note attempt prose but preserves safe device error categories', async () => {
     const sentinel = 'BRASS-VIOLET-LANTERN-3ac0f30b1f5a'
     const snapshotSentinels = [
       'OPAQUE-CREDIT-SNAPSHOT-AMOUNT-76de',
@@ -294,7 +419,9 @@ describe('browser document evidence privacy boundary', () => {
         {
           ...attempt,
           errorDetails: sentinel,
-          deviceEvidence: [{ ...attempt.deviceEvidence[0], errorCategory: sentinel }],
+          deviceEvidence: [
+            { ...attempt.deviceEvidence[0], errorCategory: 'device_extension_failure_17' },
+          ],
         },
       ],
     }
@@ -325,8 +452,9 @@ describe('browser document evidence privacy boundary', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    const diagnostics = await screen.findByRole('region', { name: 'Processing diagnostics' })
-    expect(within(diagnostics).getByText('Omitted from this response.')).toBeInTheDocument()
+    await screen.findByRole('region', { name: 'Processing diagnostics' })
+    await userEvent.click(screen.getByText('Technical command details'))
+    expect(screen.getByText('device_extension_failure_17')).toBeInTheDocument()
     await waitFor(() => {
       const cached = client.getQueryData(
         apiQueryKeys.dashboardCreditNote(fixture.request.requestId),

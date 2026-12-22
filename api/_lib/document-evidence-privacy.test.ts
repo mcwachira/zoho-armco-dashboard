@@ -9,6 +9,7 @@ import {
 } from '../../src/features/api/schemas'
 import { mockCreditNotes, mockInvoices } from '../../src/features/api/mock-api-fixtures'
 import { phase2bWireFixtures as wire } from '../../src/features/api/__fixtures__/phase-2b-dashboard-diagnostics'
+import { projectCreditNoteRequestDetail } from './request-detail-evidence-projection'
 
 const token = 'synthetic-bff-token-only'
 const documentId = 'zoho-invoice-privacy-fixture'
@@ -136,6 +137,181 @@ async function readBff(path: string, payload: unknown) {
 }
 
 describe('document technical evidence privacy projection', () => {
+  it('projects ordered modern credit-note command evidence and preserves JSON scalar types', () => {
+    const projected = projectCreditNoteRequestDetail({
+      request: {
+        requestId: 'synthetic-credit-note-request',
+        failureDiagnostic: {
+          category: 'item_registration',
+          evidenceConfidence: 'CONFIRMED',
+          causeConfidence: 'UNKNOWN',
+          summary: 'The recorded product command was rejected.',
+          observedFailure: 'ZFPLabServer command failed with result code 40.',
+          explanation: 'The recorded device operation failed; the precise cause is unknown.',
+          guidance: 'Review the attempt evidence and existing reconciliation information.',
+          fiscalOutcome: 'uncertain',
+          reconciliationState: 'PENDING',
+          writebackState: 'not_attempted',
+          evidence: {
+            commandName: 'SellPLUfromExtDB',
+            finalCommandOutcome: 'rejected',
+            parsedDeviceResultCode: 40,
+            STE1: '30',
+            STE2: '3E',
+            FPLibErrorCode: '0E',
+            itemName: 'TRANSPORT CHARGES',
+            attemptNumber: 1,
+          },
+        },
+        deviceOutcome: {
+          open: 'acknowledged',
+          failingStage: 'CREDIT_NOTE_LINE',
+          failedCommandTransmitted: null,
+          closeAttempted: false,
+          closeCommandTransmitted: false,
+          receiptOutcome: 'unknown',
+          privateConfig: sentinels[2],
+        },
+        attempts: [
+          {
+            attemptNumber: 1,
+            stage: 'CREDIT_NOTE_LINE',
+            status: 'failed',
+            errorCategory: 'device_rejection_40',
+            errorDetails: 'ZFPLabServer command failed with result code 40.',
+            deviceEvidence: [
+              {
+                commandName: 'OpenCreditNoteWithFreeCustomerData',
+                stage: 'CREDIT_NOTE_OPEN',
+                outcome: 'response_received',
+                httpStatus: 200,
+                resultCode: 0,
+                arguments: { privateConfig: sentinels[0] },
+              },
+              {
+                commandName: 'SellPLUfromExtDB',
+                stage: 'CREDIT_NOTE_LINE',
+                outcome: 'response_received',
+                httpStatus: 200,
+                resultCode: 0,
+              },
+              {
+                commandName: 'SellPLUfromExtDB',
+                stage: 'CREDIT_NOTE_LINE',
+                outcome: 'command_error',
+                errorCategory: 'device_extension_failure_17',
+                arguments: {
+                  NamePLU: 'TRANSPORT CHARGES',
+                  OptionVATClass: 'A',
+                  Price: '600',
+                  MeasureUnit: 'EA',
+                  VATGrRate: '16',
+                  Quantity: '1',
+                  credential: sentinels[1],
+                },
+                error: {
+                  name: 'TremolDeviceError',
+                  message: 'ZFPLabServer command failed with result code 40.',
+                  resultCode: 40,
+                  ste1: '30',
+                  ste2: '3E',
+                  fpLibErrorCode: '0E',
+                  rawResponse: sentinels[2],
+                },
+                rawResponse: sentinels[3],
+                parsedResponse: { privateConfig: sentinels[4] },
+                response: { privateConfig: sentinels[5] },
+              },
+            ],
+          },
+        ],
+      },
+    })
+    const request = (projected as { request: Record<string, unknown> }).request
+    expect(request.deviceOutcome).toEqual({
+      open: 'acknowledged',
+      failingStage: 'CREDIT_NOTE_LINE',
+      failedCommandTransmitted: null,
+      closeAttempted: false,
+      closeCommandTransmitted: false,
+      receiptOutcome: 'unknown',
+    })
+    expect(request.failureDiagnostic).toMatchObject({
+      summary: 'The recorded product command was rejected.',
+      observedFailure: 'ZFPLabServer command failed with result code 40.',
+      causeConfidence: 'UNKNOWN',
+      fiscalOutcome: 'uncertain',
+      reconciliationState: 'PENDING',
+      writebackState: 'not_attempted',
+      evidence: {
+        commandName: 'SellPLUfromExtDB',
+        finalCommandOutcome: 'rejected',
+        parsedDeviceResultCode: 40,
+        STE1: '30',
+        STE2: '3E',
+        FPLibErrorCode: '0E',
+        itemName: 'TRANSPORT CHARGES',
+        attemptNumber: 1,
+      },
+    })
+    const attempts = request.attempts as Array<Record<string, unknown>>
+    const evidence = attempts[0]?.deviceEvidence as Array<Record<string, unknown>>
+    expect(evidence).toHaveLength(3)
+    expect(evidence.map((event) => event['outcome'])).toEqual([
+      'response_received',
+      'response_received',
+      'command_error',
+    ])
+    expect(evidence[0]).toMatchObject({
+      command: null,
+      status: null,
+      commandName: 'OpenCreditNoteWithFreeCustomerData',
+      httpStatus: 200,
+      resultCode: 0,
+    })
+    expect(evidence[2]).toMatchObject({
+      commandName: 'SellPLUfromExtDB',
+      outcome: 'command_error',
+      errorCategory: 'device_extension_failure_17',
+      arguments: {
+        NamePLU: 'TRANSPORT CHARGES',
+        OptionVATClass: 'A',
+        Price: '600',
+        MeasureUnit: 'EA',
+        VATGrRate: '16',
+        Quantity: '1',
+      },
+      error: {
+        name: 'TremolDeviceError',
+        message: 'ZFPLabServer command failed with result code 40.',
+        resultCode: 40,
+        ste1: '30',
+        ste2: '3E',
+        fpLibErrorCode: '0E',
+      },
+    })
+    expect(evidence[2]?.['status']).toBeNull()
+    expect(JSON.stringify(projected)).not.toContain('privateConfig')
+    expect(JSON.stringify(projected)).not.toContain('rawResponse')
+    expect(JSON.stringify(projected)).not.toContain('parsedResponse')
+  })
+
+  it('limits each attempt to its first 50 persisted command events without reordering them', () => {
+    const events = Array.from({ length: 51 }, (_, index) => ({
+      commandName: `command-${index}`,
+      outcome: 'response_received',
+    }))
+    const projected = projectCreditNoteRequestDetail({
+      request: { attempts: [{ attemptNumber: 1, deviceEvidence: events }] },
+    })
+    const request = (projected as { request: Record<string, unknown> }).request
+    const attempts = request.attempts as Array<Record<string, unknown>>
+    const evidence = attempts[0]?.deviceEvidence as Array<Record<string, unknown>>
+    expect(evidence).toHaveLength(50)
+    expect(evidence[0]?.['commandName']).toBe('command-0')
+    expect(evidence.at(-1)?.['commandName']).toBe('command-49')
+  })
+
   it('projects invoice and credit-note list errors before BFF serialization', async () => {
     const invoiceSentinel = 'LIST-OPAQUE-INVOICE-SECRET-2ca0d4'
     const creditSentinel = 'LIST-OPAQUE-CREDIT-SECRET-7172e9'
@@ -311,31 +487,37 @@ describe('document technical evidence privacy projection', () => {
     expect(result.status).toBe(200)
     expect(JSON.stringify(result.body)).not.toContain(sentinel)
     const safe = dashboardInvoiceDetailBrowserSchema.parse(result.body)
-    expect(safe.request.lastError).toEqual({ code: null, message: null })
+    expect(safe.request.lastError).toEqual({ code: 'device_rejection_40', message: null })
     expect(safe.request.fiscalizationStatus).toBe(fixture.request.fiscalizationStatus)
     expect(result.body).not.toMatchObject({ error: expect.anything() })
   })
 
-  it('removes every opaque request diagnostic explanation while preserving structured outcomes', async () => {
-    const fields = [
-      ['summary', 'MARBLE-ORCHID-6a9016b2411e'],
-      ['observedFailure', 'COPPER-MOON-73ac026dc619'],
-      ['explanation', 'SILVER-FOREST-3ca63c08d44f'],
-      ['guidance', 'INDIGO-COMET-b29a6128dc45'],
-    ] as const
+  it('projects allowlisted diagnostic explanations and redacts protected prose', async () => {
     const fixture = wire.invoiceRequestDiagnostic
     const base = fixture.request.failureDiagnostic!
-
-    for (const [field, sentinel] of fields) {
-      const diagnostic = { ...base, [field]: sentinel }
-      const upstream = { request: { ...fixture.request, failureDiagnostic: diagnostic } }
-      const result = await readBff(`invoice?id=${fixture.request.requestId}`, upstream)
-      expect(result.status, `BFF status for diagnostic.${field}`).toBe(200)
-      expect(JSON.stringify(result.body), `serialized diagnostic.${field}`).not.toContain(sentinel)
-      const parsed = dashboardInvoiceDetailBrowserSchema.parse(result.body)
-      expect(parsed.request.failureDiagnostic?.category).toBe(base.category)
-      expect(parsed.request.failureDiagnostic?.causeConfidence).toBe(base.causeConfidence)
+    const diagnostic = {
+      ...base,
+      summary: 'The fiscal device rejected the recorded command.',
+      observedFailure: 'Authorization: Bearer synthetic-diagnostic-secret',
+      explanation: 'The recorded command failed; the underlying cause is unknown.',
+      guidance: 'Review the attempt evidence and follow existing reconciliation procedures.',
+      evidence: { ...base.evidence, STE1: '30', STE2: '3E', FPLibErrorCode: '0E' },
     }
+    const upstream = { request: { ...fixture.request, failureDiagnostic: diagnostic } }
+    const result = await readBff(`invoice?id=${fixture.request.requestId}`, upstream)
+    expect(result.status).toBe(200)
+    const serialized = JSON.stringify(result.body)
+    expect(serialized).not.toContain('synthetic-diagnostic-secret')
+    const parsed = dashboardInvoiceDetailBrowserSchema.parse(result.body)
+    expect(parsed.request.failureDiagnostic).toMatchObject({
+      category: base.category,
+      causeConfidence: base.causeConfidence,
+      summary: diagnostic.summary,
+      observedFailure: '[redacted]',
+      explanation: diagnostic.explanation,
+      guidance: diagnostic.guidance,
+      evidence: { STE1: '30', STE2: '3E', FPLibErrorCode: '0E' },
+    })
   })
 
   it('projects credit-note request and attempt text while retaining attempt identity and outcome', async () => {
@@ -358,7 +540,7 @@ describe('document technical evidence privacy projection', () => {
             deviceEvidence: [
               {
                 ...attempt.deviceEvidence[0],
-                errorCategory: sentinel,
+                errorCategory: 'device_extension_failure_17',
               },
             ],
           },
@@ -369,11 +551,13 @@ describe('document technical evidence privacy projection', () => {
     expect(result.status).toBe(200)
     expect(JSON.stringify(result.body)).not.toContain(sentinel)
     const parsed = dashboardCreditNoteDetailBrowserSchema.parse(result.body)
-    expect(parsed.request.lastError).toEqual({ code: null, message: null })
+    expect(parsed.request.lastError).toEqual({ code: 'device_rejection_40', message: null })
     expect(parsed.request.attempts[0]?.attemptNumber).toBe(attempt.attemptNumber)
     expect(parsed.request.attempts[0]?.status).toBe(attempt.status)
     expect(parsed.request.attempts[0]?.errorDetails).toBeNull()
-    expect(parsed.request.attempts[0]?.deviceEvidence[0]?.errorCategory).toBeNull()
+    expect(parsed.request.attempts[0]?.deviceEvidence?.[0]?.errorCategory).toBe(
+      'device_extension_failure_17',
+    )
 
     const rawCommandResponse = {
       request: {
@@ -395,7 +579,7 @@ describe('document technical evidence privacy projection', () => {
       `credit-note?id=${fixture.request.requestId}`,
       rawCommandResponse,
     )
-    expect(rejected.status).toBe(502)
+    expect(rejected.status).toBe(200)
     expect(JSON.stringify(rejected.body)).not.toContain(sentinel)
   })
 })
