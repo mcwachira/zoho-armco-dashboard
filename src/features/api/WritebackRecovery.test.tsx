@@ -68,6 +68,50 @@ afterEach(() => {
 })
 
 describe('request-specific Zoho writeback recovery', () => {
+  it('shows invoice not_eligible distinctly and does not offer recovery', async () => {
+    recoveryApi.get.mockResolvedValue({
+      status: 'not_eligible',
+      requestId: 'invoice-request-ineligible',
+      invoiceId: null,
+      updatedFields: [],
+      reason: 'Fiscal receipt evidence is not confirmed.',
+    })
+    mount('invoice', 'invoice-request-ineligible')
+
+    expect(await screen.findByText('not eligible')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'No writeback operation is eligible for this request. Fiscal receipt evidence is not confirmed.',
+    )
+    expect(screen.queryByRole('button', { name: 'Retry Zoho Writeback' })).not.toBeInTheDocument()
+  })
+
+  it('shows credit-note pending state and numeric field counters without inventing field names', async () => {
+    recoveryApi.get.mockResolvedValue({
+      requestId: 'credit-note-request-pending',
+      zohoCreditNoteId: 'zoho-credit-note-71',
+      fiscalizationStatus: 'RECONCILIATION_REQUIRED',
+      status: 'pending',
+      creditNoteId: 'zoho-credit-note-71',
+      fieldsWritten: 0,
+      updatedFields: [],
+      errorCategory: null,
+      errorDetails: null,
+      retryCount: null,
+      fieldsRemaining: 6,
+      manualInterventionRequired: false,
+      lastAttemptAt: null,
+      nextRetryAt: null,
+    })
+    mount('credit-note', 'credit-note-request-pending')
+
+    expect(await screen.findByText('pending')).toBeInTheDocument()
+    expect(screen.getByText('0')).toBeInTheDocument()
+    expect(screen.getByText('6')).toBeInTheDocument()
+    expect(screen.getAllByText('Not reported').length).toBeGreaterThan(0)
+    expect(screen.queryByText('zoho-credit-note-71')).not.toBeInTheDocument()
+    expect(recoveryApi.retry).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['invoice', 'invoice-request-31'],
     ['credit-note', 'credit-note-request-32'],

@@ -9,7 +9,11 @@ import {
   useDashboardManualReviewQuery,
 } from './queries'
 import type { ManualReviewCase, ManualReviewSummaryItem } from './schemas'
-import { dashboardEventsPageSchema, writebackOperationsPageSchema } from './operation-contracts'
+import {
+  dashboardEventsPageSchema,
+  pendingOperationsPageSchema,
+  writebackOperationsPageSchema,
+} from './operation-contracts'
 import { ApiOperationalLogs } from './ApiOperationalLogs'
 import { ApiReceiptReconciliation } from './ApiDocuments'
 import { ZohoBooksLink } from './ZohoBooksLink'
@@ -371,10 +375,15 @@ function ApiGenericOperationCollection({
       supportsDates && params.get('from') ? `${params.get('from')}T00:00:00.000Z` : undefined,
     createdTo: supportsDates && params.get('to') ? `${params.get('to')}T23:59:59.999Z` : undefined,
   })}`
-  const query = useQuery({
+  type EventPage = ReturnType<typeof dashboardEventsPageSchema.parse>
+  type OperationsPage = ReturnType<typeof pendingOperationsPageSchema.parse>
+  const query = useQuery<EventPage | OperationsPage>({
     queryKey: ['middleware', 'operation-family', family, path],
-    queryFn: ({ signal }) =>
-      getJson(path, family === 'events' ? dashboardEventsPageSchema : z.never(), signal),
+    queryFn: ({ signal }): Promise<EventPage | OperationsPage> => {
+      if (family === 'events') return getJson(path, dashboardEventsPageSchema, signal)
+      if (family === 'operations') return getJson(path, pendingOperationsPageSchema, signal)
+      return getJson(path, z.never(), signal)
+    },
     enabled: apiMode === 'api',
     retry: false,
   })
@@ -479,10 +488,132 @@ function ApiGenericOperationCollection({
                   </article>
                 ),
               )}
-              {!query.data.items.length && <p>No persisted events match these filters.</p>}
+              {!(query.data as EventPage).items.length && (
+                <p>No persisted events match these filters.</p>
+              )}
             </div>
           )}
-          {family !== 'events' && (
+          {family === 'operations' && query.data && (
+            <>
+              {(() => {
+                const data = query.data as unknown as ReturnType<
+                  typeof pendingOperationsPageSchema.parse
+                >
+                return (
+                  <>
+                    <div
+                      className="table-scroll"
+                      tabIndex={0}
+                      role="region"
+                      aria-label="Pending operations table"
+                    >
+                      <table className="data-table api-data-table">
+                        <caption>
+                          Persisted operations. Retryable candidates still require middleware
+                          eligibility checks.
+                        </caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Document</th>
+                            <th scope="col">Request</th>
+                            <th scope="col">Operation</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Attempts</th>
+                            <th scope="col">Created</th>
+                            <th scope="col">Updated</th>
+                            <th scope="col">Next retry</th>
+                            <th scope="col">Retry candidate</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.items.map((operation) => {
+                            const documentPath = writebackDocumentPath(
+                              operation.documentType,
+                              operation.documentId,
+                            )
+                            const requestPath =
+                              operation.documentType === 'credit_note'
+                                ? `/requests?${toQueryString({ id: operation.requestId, kind: 'credit_note' }).slice(1)}`
+                                : `/requests?${toQueryString({ id: operation.requestId }).slice(1)}`
+                            return (
+                              <tr key={operation.operationId}>
+                                <td>
+                                  {documentPath ? (
+                                    <Link className="document-number" to={documentPath}>
+                                      {operation.documentId}
+                                    </Link>
+                                  ) : (
+                                    operation.documentId
+                                  )}
+                                  <small>
+                                    {operation.documentType === 'credit_note'
+                                      ? 'Credit note'
+                                      : 'Invoice'}
+                                  </small>
+                                </td>
+                                <td>
+                                  <Link to={requestPath}>{operation.requestId}</Link>
+                                </td>
+                                <td>{operation.operationType}</td>
+                                <td>
+                                  <span className="badge neutral">{operation.status}</span>
+                                </td>
+                                <td>{operation.attemptCount}</td>
+                                <td>
+                                  <time dateTime={operation.createdAt}>
+                                    {new Date(operation.createdAt).toLocaleString()}
+                                  </time>
+                                </td>
+                                <td>
+                                  <time dateTime={operation.updatedAt}>
+                                    {new Date(operation.updatedAt).toLocaleString()}
+                                  </time>
+                                </td>
+                                <td>
+                                  {operation.nextRetryAt ? (
+                                    <time dateTime={operation.nextRetryAt}>
+                                      {new Date(operation.nextRetryAt).toLocaleString()}
+                                    </time>
+                                  ) : (
+                                    'Not reported'
+                                  )}
+                                </td>
+                                <td
+                                  title={
+                                    operation.retryableCandidate
+                                      ? 'This candidate still requires the middleware eligibility check.'
+                                      : undefined
+                                  }
+                                >
+                                  {operation.retryableCandidate ? 'Candidate only' : 'No'}
+                                </td>
+                              </tr>
+                            )
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    {!data.items.length && (
+                      <p role="status">No persisted operations match these filters.</p>
+                    )}
+                    <p>{data.total} matching operations</p>
+                    <PageControl
+                      page={data.page}
+                      loading={query.isFetching}
+                      hasMore={data.page * data.pageSize < data.total}
+                      onPage={(nextPage) =>
+                        setParams({
+                          ...Object.fromEntries(params.entries()),
+                          page: String(nextPage),
+                        })
+                      }
+                    />
+                  </>
+                )
+              })()}
+            </>
+          )}
+          {family === 'reconciliation' && (
             <p>
               The local contract documents this endpoint, but omits its exact record response
               schema. This view cannot safely render its records until that schema is supplied.
@@ -512,6 +643,15 @@ function writebackDocumentPath(documentType: string, documentId: string) {
   const segment =
     normalized === 'invoice' ? 'invoices' : normalized === 'credit_note' ? 'credit-notes' : null
   return segment ? `/${segment}?id=${encodeURIComponent(documentId)}` : null
+}
+
+function writebackFieldCount(value: number | null | undefined) {
+  return typeof value === 'number' ? String(value) : 'Not reported'
+}
+
+function writebackFieldNames(value: string[] | null | undefined) {
+  if (!Array.isArray(value)) return 'Names not available'
+  return value.length ? value.join(', ') : 'No field names reported'
 }
 
 export function ApiWritebackOperations() {
@@ -634,6 +774,9 @@ export function ApiWritebackOperations() {
                       'Error',
                       'Retries',
                       'Provider exchanges',
+                      'Fields written',
+                      'Fields remaining',
+                      'Manual intervention',
                       'Created',
                       'Updated',
                       'Completed',
@@ -690,9 +833,33 @@ export function ApiWritebackOperations() {
                         <td>
                           <span className="badge neutral">{row.status}</span>
                         </td>
-                        <td>{row.errorCategory ?? 'None returned'}</td>
-                        <td>{row.retryCount}</td>
-                        <td>{row.providerExchangeCount}</td>
+                        <td>
+                          {row.errorCategory ?? 'None returned'}
+                          {row.errorDetails && (
+                            <small className="document-line-description">{row.errorDetails}</small>
+                          )}
+                        </td>
+                        <td>{row.retryCount ?? 'Not reported'}</td>
+                        <td>{row.providerExchangeCount ?? 'Not reported'}</td>
+                        <td>
+                          {writebackFieldCount(row.fieldsWrittenCount)}
+                          <small className="document-line-description">
+                            {writebackFieldNames(row.fieldsWritten)}
+                          </small>
+                        </td>
+                        <td>
+                          {writebackFieldCount(row.fieldsRemainingCount)}
+                          <small className="document-line-description">
+                            {writebackFieldNames(row.fieldsRemaining)}
+                          </small>
+                        </td>
+                        <td>
+                          {row.manualInterventionRequired == null
+                            ? 'Not reported'
+                            : row.manualInterventionRequired
+                              ? 'Yes'
+                              : 'No'}
+                        </td>
                         <td>
                           <time dateTime={row.createdAt}>
                             {new Date(row.createdAt).toLocaleString()}

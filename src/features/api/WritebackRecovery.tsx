@@ -5,7 +5,13 @@ import { toast } from 'sonner'
 import { useAuth } from '@/lib/auth/AuthProvider'
 import { apiMode, getWritebackRecovery, retryWritebackRecovery } from '@/lib/api/client'
 import { invalidateRecoveryQueries } from './manual-recovery'
-import { writebackRecoverySchema, type WritebackRecovery } from './writeback-recovery-contracts'
+import {
+  creditNoteWritebackReadSchema,
+  invoiceWritebackReadSchema,
+  writebackRecoverySchema,
+  type WritebackRead,
+  type WritebackRecovery,
+} from './writeback-recovery-contracts'
 
 type Kind = 'invoice' | 'credit-note'
 
@@ -25,9 +31,11 @@ export function WritebackRecovery({ kind, requestId }: { kind: Kind; requestId: 
   const queryClient = useQueryClient()
   const [confirming, setConfirming] = useState(false)
   const queryKey = ['writeback-recovery', kind, requestId]
+  const readSchema = kind === 'invoice' ? invoiceWritebackReadSchema : creditNoteWritebackReadSchema
   const query = useQuery({
     queryKey,
-    queryFn: ({ signal }) => getWritebackRecovery(kind, requestId, writebackRecoverySchema, signal),
+    queryFn: ({ signal }) =>
+      getWritebackRecovery<WritebackRead>(kind, requestId, readSchema, signal),
     enabled: apiMode === 'api' && Boolean(requestId),
     retry: false,
     refetchInterval: false,
@@ -53,10 +61,13 @@ export function WritebackRecovery({ kind, requestId }: { kind: Kind; requestId: 
   const inProgress = current?.status === 'in_progress'
   const succeeded = current?.status === 'succeeded'
   const canRetry = ['failed', 'outcome_unknown', 'pending'].includes(current?.status ?? '')
+  const notEligible = current?.status === 'not_eligible'
   const authorized = user?.role === 'admin' || user?.role === 'operator'
   const errorText = query.error instanceof Error ? query.error.message : null
   const configurationRequired =
-    /config|unconfigured/i.test(current?.errorCategory ?? '') ||
+    /config|unconfigured/i.test(
+      current && 'errorCategory' in current ? (current.errorCategory ?? '') : '',
+    ) ||
     [query.error, mutation.error].some((error) =>
       /config|unconfigured/i.test(
         `${error instanceof Error ? error.message : ''} ${
@@ -64,6 +75,19 @@ export function WritebackRecovery({ kind, requestId }: { kind: Kind; requestId: 
         }`,
       ),
     )
+  const writtenFieldCount =
+    current && 'fieldsWritten' in current && typeof current.fieldsWritten === 'number'
+      ? current.fieldsWritten
+      : null
+  const writtenFieldNames = current
+    ? [
+        ...('fieldsWritten' in current && Array.isArray(current.fieldsWritten)
+          ? current.fieldsWritten
+          : []),
+        ...('updatedFields' in current ? (current.updatedFields ?? []) : []),
+        ...('writtenCustomFieldIds' in current ? (current.writtenCustomFieldIds ?? []) : []),
+      ]
+    : []
 
   return (
     <section className="writeback-recovery" aria-label={`${kind} Zoho writeback recovery`}>
@@ -112,52 +136,79 @@ export function WritebackRecovery({ kind, requestId }: { kind: Kind; requestId: 
             </div>
             <div>
               <dt>Retry count</dt>
-              <dd>{current.retryCount ?? 'Not reported'}</dd>
+              <dd>
+                {'retryCount' in current ? (current.retryCount ?? 'Not reported') : 'Not reported'}
+              </dd>
             </div>
             <div>
               <dt>Last attempt</dt>
-              <dd>{timestamp(current.lastAttemptAt)}</dd>
+              <dd>{timestamp('lastAttemptAt' in current ? current.lastAttemptAt : undefined)}</dd>
             </div>
             <div>
               <dt>Next retry</dt>
-              <dd>{timestamp(current.nextRetryAt)}</dd>
+              <dd>{timestamp('nextRetryAt' in current ? current.nextRetryAt : undefined)}</dd>
             </div>
             <div>
               <dt>Last error</dt>
-              <dd>{lastError(current.lastError)}</dd>
+              <dd>{lastError('lastError' in current ? current.lastError : undefined)}</dd>
             </div>
             <div>
               <dt>Error category</dt>
-              <dd>{current.errorCategory ?? 'Not reported'}</dd>
-            </div>
-            <div>
-              <dt>Manual attention</dt>
               <dd>
-                {(current.manualInterventionRequired ?? current.manualAttentionRequired)
-                  ? 'Required'
+                {'errorCategory' in current
+                  ? (current.errorCategory ?? 'Not reported')
                   : 'Not reported'}
               </dd>
             </div>
             <div>
-              <dt>Correlation ID</dt>
-              <dd>{current.correlationId ?? 'Not reported'}</dd>
-            </div>
-            <div>
-              <dt>Fields written</dt>
+              <dt>Technical error detail</dt>
               <dd>
-                {(
-                  current.fieldsWritten ??
-                  current.updatedFields ??
-                  current.writtenCustomFieldIds ??
-                  []
-                ).join(', ') || 'Not reported'}
+                {'errorDetails' in current
+                  ? (current.errorDetails ?? 'Not reported')
+                  : 'Not reported'}
               </dd>
             </div>
             <div>
+              <dt>Manual attention</dt>
+              <dd>
+                {('manualInterventionRequired' in current && current.manualInterventionRequired) ||
+                ('manualAttentionRequired' in current && current.manualAttentionRequired)
+                  ? 'Required'
+                  : 'No'}
+              </dd>
+            </div>
+            <div>
+              <dt>Correlation ID</dt>
+              <dd>
+                {'correlationId' in current
+                  ? (current.correlationId ?? 'Not reported')
+                  : 'Not reported'}
+              </dd>
+            </div>
+            <div>
+              <dt>Fields written</dt>
+              <dd>{writtenFieldCount ?? (writtenFieldNames.length || 'Not reported')}</dd>
+            </div>
+            <div>
+              <dt>Written field names</dt>
+              <dd>{writtenFieldNames.join(', ') || 'Not available'}</dd>
+            </div>
+            <div>
               <dt>Fields remaining</dt>
-              <dd>{current.remainingFields?.join(', ') || 'Not reported'}</dd>
+              <dd>
+                {'fieldsRemaining' in current && typeof current.fieldsRemaining === 'number'
+                  ? current.fieldsRemaining
+                  : 'remainingFields' in current
+                    ? current.remainingFields?.join(', ') || 'Not reported'
+                    : 'Not reported'}
+              </dd>
             </div>
           </dl>
+          {notEligible && 'reason' in current && (
+            <p role="status">
+              No writeback operation is eligible for this request. {current.reason}
+            </p>
+          )}
           {inProgress && <p role="status">A writeback operation is already in progress.</p>}
           {succeeded && <p role="status">Zoho writeback has succeeded.</p>}
           {mutation.isError && (

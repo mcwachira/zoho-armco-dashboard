@@ -58,7 +58,7 @@ export async function cancelCurrentReceipt<T>(schema: ZodType<T>): Promise<T> {
 }
 export type WritebackDocumentType = 'invoice' | 'credit-note'
 function writebackRecoveryPath(kind: WritebackDocumentType, requestId: string): string {
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(requestId))
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(requestId))
     throw new ApiError('The fiscalization request ID is invalid.', undefined, 'configuration')
   const collection = kind === 'invoice' ? 'invoices' : 'credit-notes'
   return `/api/dashboard/writebacks/${collection}/${encodeURIComponent(requestId)}`

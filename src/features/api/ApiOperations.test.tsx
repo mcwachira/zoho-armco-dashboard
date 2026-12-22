@@ -456,6 +456,60 @@ describe('operational collections', () => {
     client.clear()
   })
 
+  it('displays numeric writeback field counts and keeps null counters unavailable', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      response({
+        page: 1,
+        pageSize: 25,
+        total: 2,
+        items: [
+          {
+            ...operation,
+            writebackId: 'wb-invoice-production-shape',
+            documentType: 'invoice',
+            documentId: 'invoice-document-1',
+            retryCount: 0,
+            providerExchangeCount: null,
+            fieldsWrittenCount: 6,
+            fieldsRemainingCount: 0,
+            fieldsWritten: null,
+            fieldsRemaining: null,
+            manualInterventionRequired: false,
+          },
+          {
+            ...operation,
+            writebackId: 'wb-credit-note-production-shape',
+            documentType: 'credit_note',
+            documentId: 'credit-note-document-1',
+            retryCount: null,
+            providerExchangeCount: 1,
+            fieldsWrittenCount: 6,
+            fieldsRemainingCount: 0,
+            fieldsWritten: null,
+            fieldsRemaining: null,
+            manualInterventionRequired: false,
+          },
+        ],
+      }),
+    )
+    const client = await showPage(fetcher)
+
+    const invoiceRow = (await screen.findByText('invoice-document-1')).closest('tr')!
+    expect(within(invoiceRow).getAllByText('0')).toHaveLength(2)
+    expect(within(invoiceRow).getByText('Not reported')).toBeInTheDocument()
+    expect(within(invoiceRow).getByText('6')).toBeInTheDocument()
+    expect(within(invoiceRow).getAllByText('Names not available')).toHaveLength(2)
+    expect(within(invoiceRow).getByText('No')).toBeInTheDocument()
+
+    const creditNoteRow = screen.getByText('credit-note-document-1').closest('tr')!
+    expect(within(creditNoteRow).getByText('Not reported')).toBeInTheDocument()
+    expect(within(creditNoteRow).getByText('1')).toBeInTheDocument()
+    expect(within(creditNoteRow).getAllByText('6')).toHaveLength(1)
+    expect(within(creditNoteRow).getAllByText('0')).toHaveLength(1)
+    expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true)
+    client.clear()
+  })
+
   it('forwards documented writeback filters and preserves upstream failure', async () => {
     const fetcher = vi.fn<typeof fetch>(async () =>
       response(
@@ -501,20 +555,110 @@ describe('operational collections', () => {
     client.clear()
   })
 
-  it.each(['reconciliation', 'operations'] as const)(
-    'fails closed for %s records with undocumented DTOs',
-    async (family) => {
-      const fetcher = vi.fn<typeof fetch>(async () =>
-        response({ page: 1, pageSize: 25, total: 1, items: [{ secret: 'must-never-render' }] }),
+  it('keeps reconciliation records blocked when their DTO is undocumented', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      response({ page: 1, pageSize: 25, total: 1, items: [{ secret: 'must-never-render' }] }),
+    )
+    const client = await showPage(fetcher, '/reconciliation', 'reconciliation')
+    expect(await screen.findByRole('alert')).toHaveTextContent(/contract/)
+    expect(screen.getByText(/omits its exact record response schema/)).toBeInTheDocument()
+    expect(screen.queryByText('must-never-render')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Resolve/ })).not.toBeInTheDocument()
+    client.clear()
+  })
+
+  it('renders production-shaped Pending Operations states with safe navigation and paging', async () => {
+    const statuses = [
+      'Pending',
+      'MANUAL_REVIEW_REQUIRED',
+      'WRITEBACK_PENDING',
+      'Failed',
+      'RECONCILIATION_REQUIRED',
+      'OutcomeUnknown',
+    ]
+    const makeOperation = (index: number) => ({
+      operationId: `operation-${index + 1}`,
+      documentType: index === 1 ? 'credit_note' : 'invoice',
+      documentId: `146240100002168${String(index + 1).padStart(6, '0')}`,
+      requestId: `request-${index + 1}`,
+      operationType: 'fiscalization',
+      status: statuses[index],
+      createdAt: '2026-11-05T06:49:13.600Z',
+      updatedAt: '2026-11-06T07:41:28.968Z',
+      nextRetryAt: null,
+      attemptCount: index === 0 ? 0 : index,
+      retryableCandidate: index === 0,
+    })
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const page = Number(new URL(String(input), 'https://dashboard.test').searchParams.get('page'))
+      return response({
+        page,
+        pageSize: 25,
+        total: 45,
+        items: statuses.map((_, index) => makeOperation(index)),
+      })
+    })
+    const client = await showPage(fetcher, '/operations', 'operations')
+
+    expect(await screen.findByText('Pending')).toBeInTheDocument()
+    expect(screen.getByText('MANUAL_REVIEW_REQUIRED')).toBeInTheDocument()
+    expect(screen.getByText('WRITEBACK_PENDING')).toBeInTheDocument()
+    expect(screen.getByText('Failed')).toBeInTheDocument()
+    expect(screen.getByText('RECONCILIATION_REQUIRED')).toBeInTheDocument()
+    expect(screen.getByText('OutcomeUnknown')).toBeInTheDocument()
+    const invoiceLink = screen.getByRole('link', { name: '146240100002168000001' })
+    expect(invoiceLink).toHaveAttribute('href', '/invoices?id=146240100002168000001')
+    const creditNoteRequestLink = screen.getByRole('link', { name: 'request-2' })
+    expect(creditNoteRequestLink).toHaveAttribute('href', '/requests?id=request-2&kind=credit_note')
+    expect(screen.getByText('Candidate only')).toHaveAttribute(
+      'title',
+      'This candidate still requires the middleware eligibility check.',
+    )
+    expect(screen.getAllByText('Not reported')).toHaveLength(6)
+    expect(screen.getByText('0', { selector: 'td' })).toBeInTheDocument()
+    expect(screen.getByText('5', { selector: 'td' })).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Next page' }))
+    expect(await screen.findByText('Page 2')).toBeInTheDocument()
+    expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true)
+    client.clear()
+  })
+
+  it('renders an empty valid Operations response and rejects malformed records', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(response({ page: 1, pageSize: 25, total: 0, items: [] }))
+      .mockResolvedValueOnce(
+        response({
+          page: 1,
+          pageSize: 25,
+          total: 1,
+          items: [
+            {
+              operationId: 'operation-malformed',
+              documentType: 'delivery_note',
+              documentId: 'document-1',
+              requestId: 'request-1',
+              operationType: 'fiscalization',
+              status: 'Pending',
+              createdAt: 'invalid-time',
+              updatedAt: '2026-11-06T07:41:28.968Z',
+              nextRetryAt: null,
+              attemptCount: -1,
+              retryableCandidate: true,
+            },
+          ],
+        }),
       )
-      const client = await showPage(fetcher, `/${family}`, family)
-      expect(await screen.findByRole('alert')).toHaveTextContent(/contract/)
-      expect(screen.getByText(/omits its exact record response schema/)).toBeInTheDocument()
-      expect(screen.queryByText('must-never-render')).not.toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: /Resolve/ })).not.toBeInTheDocument()
-      client.clear()
-    },
-  )
+    const client = await showPage(fetcher, '/operations', 'operations')
+    expect(
+      await screen.findByText('No persisted operations match these filters.'),
+    ).toBeInTheDocument()
+    await client.invalidateQueries({
+      queryKey: ['middleware', 'operation-family', 'operations'],
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/contract/)
+    client.clear()
+  })
 
   it('renders a validated derived event response', async () => {
     const event = {
