@@ -1,0 +1,21 @@
+{
+  "scanned": "2026-12-19",
+  "findings": {
+    "framework": "Vite + React + TypeScript",
+    "fonts": "Brand system sans stack with monospace reserved for technical identifiers",
+    "palette": "ZohoArmco green accent, neutral operational surfaces, semantic green/amber/red, light and dark themes",
+    "motion": "Framer Motion for existing drawers and overlays; reduced-motion CSS present",
+    "spacing": "4px token scale with existing dense, pixel-tuned operational styles"
+  },
+  "preserve": [
+    "ZohoArmco brand palette and identity",
+    "all routes, data behavior, copy facts, handlers, test hooks, and permissions",
+    "request ledger with distinct receipt, reconciliation, and writeback evidence",
+    "existing light and dark themes"
+  ],
+  "introduce": [
+    "Hallmark modern-minimal app-screen review",
+    "measured copy, heading, spacing, and surface refinements",
+    "viewport verification from 360px through 2560px"
+  ]
+}

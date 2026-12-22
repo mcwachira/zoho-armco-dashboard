@@ -1,0 +1,62 @@
+[
+  {
+    "mode": "redesign",
+    "depth": "full",
+    "scope": "app",
+    "theme": "Zoho Amarco brand",
+    "genre": "modern-minimal",
+    "entry": "Zoho Amarco operations dashboard",
+    "prompt": "An operations dashboard for tracking document requests, receipts, reconciliation, writeback, device health, and system activity.",
+    "shape": "app screen",
+    "signature": "Fiscalization request ledger with independent receipt and writeback evidence",
+    "axes": ["request-ledger density", "evidence hierarchy", "responsive navigation"],
+    "hero": "Not applicable to app-screen scope",
+    "nav": "Existing role-aware sidebar and topbar retained",
+    "footer": "Existing account and navigation controls retained",
+    "imagery": [],
+    "photos": [],
+    "sections": [
+      "overview",
+      "invoice and credit-note registers",
+      "fiscalization requests and details",
+      "reconciliation and manual review",
+      "writeback and operations",
+      "device and system health",
+      "monitoring and settings",
+      "onboarding"
+    ],
+    "waived": [],
+    "notes": "Spacing declarations aligned to the existing four-pixel tokens. Static app sweep reports 0 FAIL, 0 REFLEX, 0 WARN; kept behavior preserved. Render-tier Hallmark screenshots unavailable because puppeteer-core is absent; local synthetic Chromium screenshots and comparison are in .hallmark/compare.html.",
+    "date": "2026-12-19"
+  },
+  {
+    "mode": "redesign",
+    "depth": "full",
+    "scope": "app",
+    "theme": "Zoho Amarco brand",
+    "genre": "modern-minimal",
+    "entry": "Zoho Amarco operations dashboard",
+    "prompt": "An operations dashboard for tracking document requests, receipts, reconciliation, writeback, device health, and system activity.",
+    "shape": "app screen",
+    "signature": "Fiscalization request ledger with independent receipt and writeback evidence",
+    "axes": ["request-ledger density", "evidence hierarchy", "responsive navigation"],
+    "hero": "Not applicable to app-screen scope",
+    "nav": "Existing role-aware sidebar and topbar retained",
+    "footer": "Existing account and navigation controls retained",
+    "imagery": [],
+    "photos": [],
+    "sections": [
+      "overview",
+      "invoice and credit-note registers",
+      "fiscalization requests and details",
+      "reconciliation and manual review",
+      "writeback and operations",
+      "device and system health",
+      "monitoring and settings",
+      "onboarding"
+    ],
+    "waived": [],
+    "notes": "Existing in-progress application redesign retained. Current run fixes copy and surface issues; 256 spacing-scale Reflex findings remain open. Render-tier Hallmark screenshots are unavailable because puppeteer-core is not installed and new dependencies are prohibited.",
+    "date": "2026-12-19"
+  }
+]
