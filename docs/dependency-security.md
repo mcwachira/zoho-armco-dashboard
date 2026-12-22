@@ -30,5 +30,5 @@ result is time-specific and does not replace ongoing dependency review.
 
 The middleware's database is separate from the customer's Syspro database. The
 repository has no Syspro connector or queries. It now supports PostgreSQL only
-for ZohoAmarco persistence; this does not remove or alter the customer's Syspro
+for Armco's Middleware persistence; this does not remove or alter the customer's Syspro
 system.

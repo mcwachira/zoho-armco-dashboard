@@ -2,7 +2,7 @@
 
 ## Supported provider
 
-ZohoAmarco persistence uses PostgreSQL. The customer Syspro database is external business-system storage and is not a ZohoAmarco persistence target; this repository has no Syspro connector. Prisma schema and migration selection are fixed to `prisma/postgresql/` in `prisma.config.ts`.
+Armco's Middleware uses PostgreSQL for its own persistence. The customer Syspro database is external business-system storage and is not an Armco persistence target; this repository has no Syspro connector. Prisma schema and migration selection are fixed to `prisma/postgresql/` in `prisma.config.ts`.
 
 ## PostgreSQL integration tests
 

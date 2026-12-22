@@ -1,4 +1,4 @@
-# ZohoAmarco Monitoring Dashboard
+# ZohoArmco Dashboard
 
 Deployment packaging uses one static `api/dashboard.ts` function and exact
 `vercel.json` rewrites for the existing `/api/dashboard/*` URLs. Resource modules
@@ -20,7 +20,7 @@ scope, verification results and remaining gateway dependencies. Earlier operatio
 implementation reports describe a broader middleware contract, not verified public
 gateway availability.
 
-ZohoAmarco Monitoring Dashboard is a web application for monitoring invoice and credit-note fiscalization operations, receipt evidence, Zoho writeback state, reconciliation coverage, device diagnostics, and service health. It uses protected same-origin server functions to reach the authenticated middleware gateway. It also supports administrator-confirmed G03 receipt cancellation through the [trusted identity relay](docs/G03-INTEGRATION.md).
+ZohoArmco Dashboard for fiscalization monitoring, invoice and credit-note processing, operational diagnostics, reconciliation and Zoho Books writeback. It uses protected same-origin server functions to reach the authenticated middleware gateway. It also supports administrator-confirmed G03 receipt cancellation through the [trusted identity relay](docs/G03-INTEGRATION.md).
 
 No fiscalization or writeback action handlers are exposed. The dashboard contains
 no fiscalization, device-command or tax logic.
@@ -210,7 +210,7 @@ Create an empty GitHub repository. Check that no real environment files or crede
 ```powershell
 git add .
 git status --short
-git commit -m "Prepare ZohoAmarco monitoring dashboard"
+git commit -m "Prepare ZohoArmco Dashboard"
 git branch -M main
 git remote add origin https://github.com/<your-account>/<repository>.git
 git push -u origin main

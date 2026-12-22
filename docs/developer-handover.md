@@ -15,7 +15,7 @@ setup sequence, Windows visit checklist, acceptance order, and release limits.
 3. Print or save the offline [customer office acceptance runbook](customer-office-acceptance-runbook.md),
    which contains stop/go phases, troubleshooting paths, an evidence worksheet,
    the role-by-role customer interview, and the acceptance matrix.
-4. Verify the target Windows host, application environment, and ZohoAmarco
+4. Verify the target Windows host, application environment, and Armco Middleware
    PostgreSQL database with their owners before running any command. The
    middleware database is separate from the customer's Syspro database; the
    application has no Syspro connector.
@@ -24,7 +24,7 @@ setup sequence, Windows visit checklist, acceptance order, and release limits.
 
 ## 1. What is implemented
 
-ZohoAmarco is a Node.js/TypeScript Express service that reads Zoho Books
+Armco's Middleware is a Node.js/TypeScript Express service that reads Zoho Books
 invoices, stores an immutable fiscalization snapshot, and tracks work in a
 database. PostgreSQL is the middleware persistence provider. Device and eTIMS processing have separate durable statuses and
 attempt histories. The intended fiscalization sequence is not selected in
@@ -46,9 +46,9 @@ The main boundaries are:
 ```mermaid
 sequenceDiagram
     participant U as Authorized caller/operator
-    participant A as ZohoAmarco API/application
+    participant A as Armco Middleware API/application
     participant Z as Zoho Books
-    participant D as ZohoAmarco PostgreSQL
+    participant D as Armco PostgreSQL
     participant T as Tremol G03 via ZFP LabServer
     participant K as KRA eTIMS
     U->>A: Read approved invoice / request fiscal candidate
@@ -216,7 +216,7 @@ volumes to make it pass.
 #### Step 5 — Inspect and apply migrations only to an approved target
 
 Before any migration command, inspect the target identity and current history.
-The URL must be the intended local ZohoAmarco development database—not Syspro,
+The URL must be the intended local Armco Middleware development database—not Syspro,
 a customer database, or a database whose purpose is unclear. `migrate status`
 only inspects migration state; `migrate deploy` changes the selected database.
 Use the latter only for a newly approved local development database or an
@@ -232,7 +232,7 @@ pnpm exec prisma migrate deploy --schema prisma/postgresql/schema.prisma
 
 `pnpm db:generate` writes the generated client; run it when required and
 inspect the worktree before/after. The development server logs a structured
-`Zoho Amarco Middleware API started` event when it listens successfully. Run:
+`Zoho Amarco Middleware API started` event when it listens successfully. This is an existing runtime event string and retains its legacy spelling for compatibility. Run:
 
 ```powershell
 pnpm db:generate
@@ -252,7 +252,7 @@ the backup, approval, migration-history review, and rollback process in
 `docker compose down -v` to test migrations: the latter deletes the Compose
 PostgreSQL volume and its data.
 
-ZohoAmarco uses PostgreSQL for its own persistence. The repository has no Syspro connector and must not be pointed at the customer's Syspro database as part of this integration.
+Armco's Middleware uses PostgreSQL for its own persistence. The repository has no Syspro connector and must not be pointed at the customer's Syspro database as part of this integration.
 
 `.env.example` is a local-development template, not a production environment
 or a source of customer values. Keep a real `.env` out of Git and never display
@@ -547,7 +547,7 @@ organization or successful invoice access. See
 
 `pnpm audit:deps` runs the dependency audit. The SQL Server persistence driver
 chain that previously included Azure Identity/MSAL has been removed because
-PostgreSQL is the only supported ZohoAmarco persistence provider. The latest
+PostgreSQL is the only supported persistence provider for Armco's Middleware. The latest
 reported audit found no known vulnerabilities; repeat the audit for release
 evidence. See [dependency security](dependency-security.md).
 
@@ -1182,7 +1182,7 @@ evidence and tested restore ownership—not merely an interactive `pnpm dev`.
 
 ### 11.7 B-09 — Database safety, migrations, backup and restore
 
-**Problem and impact.** PostgreSQL is ZohoAmarco's own persistence. It is not
+**Problem and impact.** PostgreSQL is Armco Middleware's own persistence. It is not
 the customer's Syspro database. The customer database has not been assessed
 by this guide. A correct migration chain does not establish that a production
 backup restores or that an upgrade is operationally safe.
@@ -1420,7 +1420,7 @@ the technical agenda; record answers in its worksheet/action register.
 | Sponsor/finance: “Which invoice/payment/tax scenarios are in scope, and who can authorize and stop a specific test?”                                                              | Obtain signed scope, approved invoice alias, expected result, finance policy for tax/discount/payment/currency and stop authority. | Do no provider mutation or fiscal work; finance/compliance owner must decide policy.                                                |
 | Zoho admin: “What are the exact organization ID, Books data center, authorized integration user, granted read scope, and invoice ID you verified in that organization?”           | Confirms tenant/API domain/user/visibility without secrets; ask admin to inspect the invoice rather than send full contents.       | Hold read verification; resolve with Zoho admin before any invoice GET.                                                             |
 | Windows/network admin: “Which host runs the middleware and LabServer, and from which service identity can the configured route be reached?”                                       | Collect host/build, process/version, account alias, actual listener, DNS/firewall/proxy/TLS route and log owner.                   | No guessed endpoint or firewall change; admin supplies topology and approved access.                                                |
-| DBA: “Which PostgreSQL database belongs to ZohoAmarco, what role is assigned, and when was this backup last restored in isolation?”                                               | Establish target separation from Syspro, least privilege, migrations, backup and restore evidence.                                 | No migration or integration test until target and recovery owner are confirmed.                                                     |
+| DBA: “Which PostgreSQL database belongs to Armco's Middleware, what role is assigned, and when was this backup last restored in isolation?”                                       | Establish target separation from Syspro, least privilege, migrations, backup and restore evidence.                                 | No migration or integration test until target and recovery owner are confirmed.                                                     |
 | Device operator/Tremol: “What exact G03/LabServer versions are installed, which read commands are approved, and how do you authoritatively find a receipt after a lost response?” | Obtain version-matched transport/command/result/repeat and recovery contract.                                                      | Do not issue device commands beyond approved read-only acceptance; receipt mutation remains blocked.                                |
 | Compliance/KRA contact: “Which eTIMS model and enrollment apply, what official test environment and contract version are approved, and who confirms legal acceptance?”            | Establish OSCU/VSCU applicability, schema, ordering, reconciliation and acceptance authority.                                      | Keep reporting disabled; request documented answer from responsible authority.                                                      |
 | Change approver: “For this build, which exact read-only actions are approved today, for what window, and who can stop them?”                                                      | Dated transaction-specific boundary and escalation.                                                                                | Observe only; written authorization is required for live reads where customer policy requires it, and separately for each mutation. |

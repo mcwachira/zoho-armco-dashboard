@@ -179,18 +179,19 @@ available, and no service credential was retrieved or exposed.
 
 ## Required environment values
 
-| Variable                      | Required production setting                                                   |
-| ----------------------------- | ----------------------------------------------------------------------------- |
-| `VITE_DATA_MODE`              | Public build setting `api`                                                    |
-| `VITE_REFRESH_INTERVAL_MS`    | Optional public interval; default 30000 ms, minimum 10000 ms                  |
-| `DASHBOARD_AUTH_URL`          | Server-only exact origin `https://zoho-armco-dashboard.vercel.app`            |
-| `DASHBOARD_SESSION_SECRET`    | Server-only random signing secret of at least 32 bytes                        |
-| `GOOGLE_CLIENT_ID`            | Server-only OAuth Web client identifier                                       |
-| `GOOGLE_CLIENT_SECRET`        | Server-only matching OAuth secret                                             |
-| `DASHBOARD_ALLOWED_USERS`     | Server-only approved email-to-admin/operator/viewer role map                  |
-| `DASHBOARD_UPSTREAM_BASE_URL` | Server-only exact HTTPS origin `https://g11server.tailaff2e5.ts.net`          |
-| `DASHBOARD_UPSTREAM_TOKEN`    | Server-only dedicated approved gateway credential, without a `Bearer ` prefix |
-| `DASHBOARD_USER_IDS`          | Server-only approved email-to-internal-user-ID map for the existing G03 relay |
+| Variable                                   | Required production setting                                                                                    |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `VITE_DATA_MODE`                           | Public build setting `api`                                                                                     |
+| `VITE_REFRESH_INTERVAL_MS`                 | Optional public interval; default 30000 ms, minimum 10000 ms                                                   |
+| `DASHBOARD_AUTH_URL`                       | Server-only exact origin `https://zoho-armco-dashboard.vercel.app`                                             |
+| `DASHBOARD_SESSION_SECRET`                 | Server-only random signing secret of at least 32 bytes                                                         |
+| `GOOGLE_CLIENT_ID`                         | Server-only OAuth Web client identifier                                                                        |
+| `GOOGLE_CLIENT_SECRET`                     | Server-only matching OAuth secret                                                                              |
+| `DASHBOARD_ALLOWED_USERS`                  | Server-only approved email-to-admin/operator/viewer role map                                                   |
+| `DASHBOARD_UPSTREAM_BASE_URL`              | Server-only exact HTTPS origin `https://g11server.tailaff2e5.ts.net`                                           |
+| `DASHBOARD_UPSTREAM_TOKEN`                 | Server-only dedicated approved gateway credential, without a `Bearer ` prefix                                  |
+| `DASHBOARD_WRITEBACK_SERVICE_BEARER_TOKEN` | Existing server-only writeback credential used for request-specific writeback and manual reconciliation relays |
+| `DASHBOARD_USER_IDS`                       | Server-only approved email-to-internal-user-ID map for the existing G03 relay                                  |
 
 No required production value was read or changed. Only safe `.env.example`
 placeholders were present locally. No server secret belongs in a `VITE_` value;

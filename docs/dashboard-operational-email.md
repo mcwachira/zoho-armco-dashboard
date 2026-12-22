@@ -23,11 +23,11 @@ The Dashboard notification bell shows email incident history using a read-only B
 
 ## Email rendering contract
 
-| Type                | Subject                                                             |
-| ------------------- | ------------------------------------------------------------------- |
-| Stuck receipt       | `[Zoho Amarco] Fiscal receipt remains open`                         |
-| Invoice failure     | `[Zoho Amarco] Invoice fiscalization failed — {documentNumber}`     |
-| Credit-note failure | `[Zoho Amarco] Credit note fiscalization failed — {documentNumber}` |
+| Type                | Subject                                                           |
+| ------------------- | ----------------------------------------------------------------- |
+| Stuck receipt       | `[ZohoArmco] Fiscal receipt remains open`                         |
+| Invoice failure     | `[ZohoArmco] Invoice fiscalization failed — {documentNumber}`     |
+| Credit-note failure | `[ZohoArmco] Credit note fiscalization failed — {documentNumber}` |
 
 Omit the suffix when the document number is absent. Generate both plain text and responsive single-column HTML with matching meaning. Use a type-specific heading, detection timestamp with offset, concise status text, a definition list of established facts, and accessible links with meaningful names. Escape values in HTML and strip control characters from the subject. Include device identity and verified receipt-open state for stuck receipts. Where available, include document type and number, Zoho ID, internal request ID, attempt, stage, actual error code and sanitized message. For failed fiscalization include separately established fiscalization, receipt evidence, transmission and writeback statuses. Omit unknown fields and sensitive payloads.
 

@@ -1,7 +1,7 @@
 # Customer office acceptance runbook
 
 This offline runbook is for a developer who has not previously operated
-ZohoAmarco. It orders checks from low risk to higher risk and makes stop points
+ZohoArmco. It orders checks from low risk to higher risk and makes stop points
 explicit. Complete the [access request checklist](customer-access-request-checklist.md)
 before the visit. Current contract evidence is in the
 [implementation inventory](implementation-inventory.md),
@@ -210,7 +210,7 @@ update a real invoice to diagnose a read failure.
 
 ### PostgreSQL DBA and infrastructure owner
 
-- **Ask:** “Which database host and database belong to ZohoAmarco, and can you
+- **Ask:** “Which database host and database belong to Armco, and can you
   confirm this is not the Syspro database?” **Why:** This application persists
   only to its own PostgreSQL database. **Request:** Approved inventory and
   sanitized connection identity. **Record:** Alias, hostname, port, DB name,
@@ -319,7 +319,7 @@ update a real invoice to diagnose a read failure.
 
 ## What this system does and does not establish
 
-ZohoAmarco reads a Zoho Books invoice, maps and validates it, then persists a
+ZohoArmco reads a Zoho Books invoice, maps and validates it, then persists a
 durable request and immutable input snapshot in its own PostgreSQL database.
 Database uniqueness and atomic claims protect duplicate/concurrent work.
 Device and eTIMS stages have separate attempt histories. Confirmed failure is
@@ -328,9 +328,9 @@ manual reconciliation rather than automatic retry. Writeback is a separate
 operator-authorized action and is available only after validated authoritative
 non-simulated outcomes.
 
-The PostgreSQL database belongs to ZohoAmarco. It is separate from the
+The PostgreSQL database belongs to Armco. It is separate from the
 customer's Syspro database; this application has no Syspro connector. SQL
-Server is not a ZohoAmarco persistence provider.
+Server is not a supported persistence provider for Armco's Middleware.
 
 The production Tremol client is bounded, asynchronous, serialized, and
 allowlisted to four read commands. The health device route currently invokes
@@ -400,7 +400,7 @@ exceeds written scope. Continue only with discussion or supervised observation.
    with its owner. Never print `.env`, a complete database URL, or environment
    secrets. Confirm the PostgreSQL host/database alias against the approved
    change record and check `/health/ready` when the application is running.
-4. Establish whether the target is the ZohoAmarco PostgreSQL database. Do not
+4. Establish whether the target is the Armco Middleware PostgreSQL database. Do not
    connect to Syspro. Ask the DBA to confirm the service role, backup time,
    restore owner, migration window, and whether a restore has been rehearsed.
 5. Confirm network path and DNS only to administrator-identified hosts and
