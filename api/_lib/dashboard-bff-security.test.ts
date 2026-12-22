@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto'
+import { createServer, type ServerResponse } from 'node:http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { handleDashboardRequest, type ApiRequest, type ApiResponse } from './dashboard-gateway'
 import { authorizeDashboardRequest, type DashboardRole } from './auth'
@@ -41,6 +42,28 @@ function responseMock() {
     },
   }
   return { res, headers, status: () => status, body: () => body }
+}
+
+function socketResponse(res: ServerResponse): ApiResponse {
+  let statusCode = 200
+  return {
+    setHeader(name, value) {
+      res.setHeader(name, value)
+      return this
+    },
+    status(value) {
+      statusCode = value
+      return this
+    },
+    json(value) {
+      const body = JSON.stringify(value)
+      res.writeHead(statusCode, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+      })
+      res.end(body)
+    },
+  }
 }
 
 async function invoke(
@@ -98,6 +121,121 @@ afterEach(() => {
 })
 
 describe('BFF security with signed fixture sessions and mocked gateway', () => {
+  it.each(['admin', 'operator', 'viewer'] satisfies DashboardRole[])(
+    'allows the current allowlisted %s session to read operational incidents',
+    async (role) => {
+      const incidentPage = { page: 1, pageSize: 8, total: 0, items: [] }
+      const upstream = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify(incidentPage), { status: 200 }))
+      const result = await invoke({
+        url: '/api/dashboard/operational-incidents?page=1&pageSize=8',
+        headers: { cookie: cookie(role) },
+        environment: { DASHBOARD_ALLOWED_USERS: JSON.stringify({ 'reader@example.test': role }) },
+        fetch: upstream,
+      })
+      expect(result.status()).toBe(200)
+      expect(result.body()).toEqual(incidentPage)
+      expect(upstream).toHaveBeenCalledOnce()
+    },
+  )
+
+  it.each([
+    ['absent session', '', 401],
+    ['unrecognized role', cookie('owner'), 401],
+    ['role not on the current allowlist', cookie('admin'), 403],
+  ] as const)(
+    'rejects incident reads for an %s without forwarding upstream',
+    async (_name, value, expectedStatus) => {
+      const upstream = vi.fn()
+      const result = await invoke({
+        url: '/api/dashboard/operational-incidents?page=1&pageSize=8',
+        headers: { cookie: value },
+        fetch: upstream,
+      })
+      expect(result.status()).toBe(expectedStatus)
+      expect(upstream).not.toHaveBeenCalled()
+    },
+  )
+
+  it('enforces the signed-role allowlist over an actual loopback HTTP socket', async () => {
+    const upstream = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ page: 1, pageSize: 8, total: 0, items: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    )
+    const environment = {
+      ...env,
+      DASHBOARD_ALLOWED_USERS: JSON.stringify({ 'reader@example.test': 'viewer' }),
+    }
+    const server = createServer(async (req, res) => {
+      const request: ApiRequest = {
+        method: req.method,
+        url: req.url,
+        headers: {
+          cookie: typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined,
+        },
+      }
+      await handleDashboardRequest(request, socketResponse(res), {
+        env: environment,
+        fetch: upstream,
+        authorize: (apiRequest, apiResponse) => {
+          const result = authorizeDashboardRequest(
+            apiRequest,
+            ['admin', 'operator', 'viewer'],
+            environment,
+          )
+          if (!result.ok) {
+            apiResponse.status(result.status).json({ error: result.error })
+            return null
+          }
+          return result.session
+        },
+      })
+    })
+    await new Promise<void>((resolveListen, rejectListen) => {
+      server.once('error', rejectListen)
+      server.listen(0, '127.0.0.1', resolveListen)
+    })
+    try {
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('loopback server did not bind')
+      const url = `http://127.0.0.1:${address.port}/api/dashboard/operational-incidents?page=1&pageSize=8`
+      const request = async (sessionCookie?: string) =>
+        fetch(url, { headers: sessionCookie ? { cookie: sessionCookie } : {} })
+
+      const authorized = await request(cookie('viewer'))
+      expect(authorized.status).toBe(200)
+      expect(await authorized.json()).toEqual({ page: 1, pageSize: 8, total: 0, items: [] })
+      expect(upstream).toHaveBeenCalledTimes(1)
+
+      const unauthenticated = await request()
+      expect(unauthenticated.status).toBe(401)
+      expect(await unauthenticated.text()).not.toContain('items')
+
+      const validSignatureWrongCurrentRole = await request(cookie('admin'))
+      expect(validSignatureWrongCurrentRole.status).toBe(403)
+      expect(await validSignatureWrongCurrentRole.text()).not.toContain('items')
+
+      const tamperedParts = cookie('viewer').split('.')
+      tamperedParts[1] = `${tamperedParts[1]?.slice(0, -1)}x`
+      const tampered = await request(tamperedParts.join('.'))
+      expect(tampered.status).toBe(401)
+      expect(await tampered.text()).not.toContain('items')
+
+      const unknownSignedRole = await request(cookie('owner'))
+      expect(unknownSignedRole.status).toBe(401)
+      expect(await unknownSignedRole.text()).not.toContain('items')
+      expect(upstream).toHaveBeenCalledTimes(1)
+    } finally {
+      await new Promise<void>((resolveClose, rejectClose) =>
+        server.close((error) => (error ? rejectClose(error) : resolveClose())),
+      )
+    }
+  }, 15_000)
+
   it.each(['admin', 'operator', 'viewer'] satisfies DashboardRole[])(
     'allows read permission for a currently allowlisted %s',
     async (role) => {

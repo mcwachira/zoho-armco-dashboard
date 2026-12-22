@@ -47,7 +47,7 @@ it('keeps server credentials and API modules out of the actual production browse
         )
       }
       expect(text).not.toContain('g11server.tailaff2e5.ts.net')
-      expect(text).not.toContain('alex@zohoamarco.local')
+      expect(text).not.toContain('alex@zohoarmco.local')
       if (asset.type === 'chunk') {
         const serverModules = Object.keys(asset.modules).filter((id) =>
           id.replaceAll('\\', '/').startsWith(serverRoot),

@@ -40,6 +40,10 @@
       "destination": "/api/dashboard?dashboardResource=events"
     },
     {
+      "source": "/api/dashboard/fiscalization-queue",
+      "destination": "/api/dashboard?dashboardResource=fiscalization-queue"
+    },
+    {
       "source": "/api/dashboard/health",
       "destination": "/api/dashboard?dashboardResource=health"
     },

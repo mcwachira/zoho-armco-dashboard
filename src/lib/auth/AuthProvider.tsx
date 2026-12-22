@@ -43,7 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 function MockAuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
-      user: { name: 'Alex Morgan', email: 'alex@zohoamarco.local', role: 'viewer' },
+      user: { name: 'Alex Morgan', email: 'alex@zohoarmco.local', role: 'viewer' },
       sessionState: 'active',
       login: async () => undefined,
       logout: async () => undefined,

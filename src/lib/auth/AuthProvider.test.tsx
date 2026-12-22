@@ -2,8 +2,16 @@
 import '@testing-library/jest-dom/vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AuthProvider, useAuth } from './AuthProvider'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+let AuthProvider: typeof import('./AuthProvider').AuthProvider
+let useAuth: typeof import('./AuthProvider').useAuth
+
+beforeEach(async () => {
+  vi.stubEnv('DEV', false)
+  vi.resetModules()
+  ;({ AuthProvider, useAuth } = await import('./AuthProvider'))
+})
 
 afterEach(() => {
   cleanup()
