@@ -5,6 +5,7 @@ import {
 } from './failure-diagnostic.js'
 import {
   safeFiscalizationErrorCategory,
+  safePreExecutionBlockerMessage,
   safeRecordedFiscalizationMessage,
 } from './diagnostic-safety.js'
 
@@ -39,6 +40,23 @@ const safeRecordedErrorMessageSchema = z
   .string()
   .max(500)
   .refine((value) => safeRecordedFiscalizationMessage(value) === value)
+const safeRequestErrorMessageSchema = z.string().max(8192)
+const safeRequestLastErrorSchema = z
+  .object({
+    code: safeRecordedErrorCategorySchema.nullable(),
+    message: safeRequestErrorMessageSchema.nullable(),
+  })
+  .strict()
+  .superRefine((error, context) => {
+    if (error.message === null) return
+    const approvedRecordedMessage =
+      safeRecordedFiscalizationMessage(error.message) === error.message
+    const approvedPreExecutionMessage =
+      error.code === 'pre_execution_blocked' &&
+      safePreExecutionBlockerMessage(error.code, error.message) === error.message
+    if (!approvedRecordedMessage && !approvedPreExecutionMessage)
+      context.addIssue({ code: 'custom', path: ['message'], message: 'Unapproved error message.' })
+  })
 
 export const dependencyHealthSchema = z.object({
   status: z.literal('diagnostics_complete'),
@@ -479,7 +497,7 @@ const invoiceSourceSnapshotSchema = z
         lines: z.array(
           z
             .object({
-              description: z.string().max(1000),
+              description: z.string().max(1000).nullable(),
               itemName: z.string().max(1000),
               quantity: invoiceSnapshotValueSchema,
               unitPrice: invoiceSnapshotValueSchema,
@@ -745,13 +763,7 @@ export const dashboardInvoiceDetailBrowserSchema = z
       })
       .extend({
         failureDiagnostic: optionalSafeFailureDiagnosticSchema,
-        lastError: z
-          .object({
-            code: safeRecordedErrorCategorySchema.nullable(),
-            message: safeRecordedErrorMessageSchema.nullable(),
-          })
-          .strict()
-          .nullable(),
+        lastError: safeRequestLastErrorSchema.nullable(),
         snapshot: safeInvoiceSnapshotSchema,
         attempts: z.array(safeInvoiceAttemptSchema),
         manualReview: safeManualReviewDetailSchema.nullable().optional(),
@@ -940,13 +952,7 @@ export const dashboardCreditNoteDetailBrowserSchema = z
       })
       .extend({
         failureDiagnostic: optionalSafeFailureDiagnosticSchema,
-        lastError: z
-          .object({
-            code: safeRecordedErrorCategorySchema.nullable(),
-            message: safeRecordedErrorMessageSchema.nullable(),
-          })
-          .strict()
-          .nullable(),
+        lastError: safeRequestLastErrorSchema.nullable(),
         snapshot: safeCreditNoteSnapshotSchema,
         attempts: z.array(safeCreditNoteAttemptSchema),
         writeback: safeCreditNoteWritebackSchema,

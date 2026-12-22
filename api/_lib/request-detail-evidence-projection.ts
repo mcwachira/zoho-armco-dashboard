@@ -2,6 +2,7 @@ import type { SafeFiscalizationFailureDiagnostic } from '../../src/features/api/
 import { failureDiagnosticSchema } from '../../src/features/api/failure-diagnostic.js'
 import {
   safeFiscalizationErrorCategory,
+  safePreExecutionBlockerMessage,
   safeRecordedFiscalizationMessage,
   safeDiagnosticText,
 } from '../../src/features/api/diagnostic-safety.js'
@@ -31,6 +32,8 @@ const etimsAttemptOutcomes = new Set([
 ])
 const reconciliationStates = new Set([
   'PENDING',
+  'NOT_REQUIRED',
+  'CONFLICT',
   'MATCH',
   'MISMATCH',
   'MISSING_CU_RECEIPT_NUMBER',
@@ -40,6 +43,8 @@ const reconciliationStates = new Set([
   'NOT_AVAILABLE',
 ])
 const writebackStates = new Set([
+  'NOT_STARTED',
+  'SUCCEEDED',
   'not_attempted',
   'pending',
   'in_progress',
@@ -313,8 +318,19 @@ function projectError(value: unknown) {
   if (value === null || value === undefined) return null
   const error = record(value)
   const code = safeFiscalizationErrorCategory(error['code']) ?? null
-  const message = safeRecordedFiscalizationMessage(error['message']) ?? null
+  const message =
+    safeRecordedFiscalizationMessage(error['message']) ??
+    safePreExecutionBlockerMessage(code, error['message']) ??
+    null
   return code || message ? { code, message } : null
+}
+
+function projectTransmissionStatus(request: RecordValue) {
+  const notStarted =
+    request['attemptCount'] === 0 &&
+    request['confirmedReceiptEvidence'] !== true &&
+    request['transmissionStatus'] === 'TRANSMISSION_PENDING'
+  return notStarted ? null : request['transmissionStatus']
 }
 
 export function projectInvoiceRequestDetail(value: unknown) {
@@ -325,6 +341,7 @@ export function projectInvoiceRequestDetail(value: unknown) {
   return {
     request: {
       ...request,
+      transmissionStatus: projectTransmissionStatus(request),
       lastError: projectError(request['lastError']),
       failureDiagnostic: projectDiagnostic(request['failureDiagnostic']),
       snapshot: projectInvoiceSnapshot(request['snapshot']),
@@ -386,6 +403,7 @@ export function projectCreditNoteRequestDetail(value: unknown) {
   return {
     request: {
       ...requestWithoutDeviceOutcome,
+      transmissionStatus: projectTransmissionStatus(request),
       lastError: projectError(request['lastError']),
       failureDiagnostic: projectDiagnostic(request['failureDiagnostic']),
       ...(deviceOutcome && Object.keys(deviceOutcome).length ? { deviceOutcome } : {}),
@@ -433,6 +451,7 @@ export function projectInvoiceListPage(value: unknown) {
     ...page,
     items: records(page['items']).map((item) => ({
       ...item,
+      transmissionStatus: projectTransmissionStatus(item),
       lastError: item['lastError'] ? { code: null, message: null } : null,
     })),
   }
@@ -444,6 +463,7 @@ export function projectCreditNoteListPage(value: unknown) {
     ...page,
     items: records(page['items']).map((item) => ({
       ...item,
+      transmissionStatus: projectTransmissionStatus(item),
       lastError: item['lastError'] ? { code: null, message: null } : null,
     })),
   }
