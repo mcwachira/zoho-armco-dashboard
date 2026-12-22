@@ -1574,6 +1574,248 @@ function copy(value: string) {
     .catch(() => toast.error('Clipboard access is unavailable'))
 }
 
+type CreditNoteDeviceOutcome = NonNullable<DashboardCreditNoteDetail['request']['deviceOutcome']>
+type CreditNoteDeviceEvidence = NonNullable<
+  NonNullable<DashboardCreditNoteDetail['request']['attempts'][number]['deviceEvidence']>[number]
+>
+
+const deviceOutcomeLabels: Record<keyof CreditNoteDeviceOutcome, string> = {
+  open: 'Receipt opening outcome',
+  failingStage: 'Recorded failing stage',
+  failedCommandTransmitted: 'Failed command transmission',
+  closeAttempted: 'Receipt close attempted',
+  closeCommandTransmitted: 'Receipt close transmission',
+  receiptOutcome: 'Recorded receipt outcome',
+}
+
+const commandArgumentLabels: Record<
+  keyof NonNullable<CreditNoteDeviceEvidence['arguments']>,
+  string
+> = {
+  NamePLU: 'NamePLU (product name)',
+  name: 'name',
+  itemName: 'itemName',
+  SKU: 'SKU',
+  sku: 'sku',
+  ProductCode: 'ProductCode',
+  productCode: 'productCode',
+  lineNumber: 'lineNumber',
+  LineNumber: 'LineNumber',
+  Price: 'Serialized command price',
+  price: 'price',
+  MeasureUnit: 'Measurement unit',
+  measureUnit: 'measureUnit',
+  unit: 'unit',
+  OptionVATClass: 'VAT class',
+  vatClass: 'vatClass',
+  VATGrRate: 'VAT rate',
+  vatRate: 'vatRate',
+  Quantity: 'Quantity',
+  quantity: 'quantity',
+  DiscAddP: 'DiscAddP',
+  Discount: 'Discount',
+  discount: 'discount',
+  DiscountAmount: 'Discount amount',
+  discountAmount: 'discountAmount',
+}
+
+const commandScalarLabels: Record<
+  Exclude<keyof CreditNoteDeviceEvidence, 'arguments' | 'error'>,
+  string
+> = {
+  command: 'Legacy command',
+  status: 'Legacy status',
+  stage: 'Processing stage',
+  errorCategory: 'Error category',
+  commandName: 'Command name',
+  outcome: 'Recorded command outcome',
+  httpStatus: 'HTTP status',
+  resultCode: 'Device result code',
+  errorCode: 'Error code',
+  errorMessage: 'Recorded error message',
+  errorDetails: 'Recorded error details',
+  finalCommandOutcome: 'Final command outcome',
+  startedAt: 'Command started at',
+  responseObservedAt: 'Response observed at',
+  attemptNumber: 'Attempt number',
+  commandSequence: 'Command sequence',
+  productLineNumber: 'Product line number',
+  lineNumber: 'Line number',
+}
+
+const safeDiagnosticCopyFields = [
+  'command',
+  'status',
+  'stage',
+  'errorCategory',
+  'commandName',
+  'outcome',
+  'httpStatus',
+  'resultCode',
+  'errorCode',
+  'errorMessage',
+  'errorDetails',
+  'finalCommandOutcome',
+  'startedAt',
+  'responseObservedAt',
+  'attemptNumber',
+  'commandSequence',
+  'productLineNumber',
+  'lineNumber',
+  'arguments',
+  'error',
+] as const
+
+function diagnosticScalar(value: unknown): string | undefined {
+  if (value === null) return 'null (recorded)'
+  if (typeof value === 'string') return value
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  if (typeof value === 'boolean') return value ? 'true' : 'false'
+  return undefined
+}
+
+function commandArgumentProductName(event: CreditNoteDeviceEvidence): string | undefined {
+  const args = event.arguments
+  if (!args) return undefined
+  for (const key of [
+    'NamePLU',
+    'name',
+    'itemName',
+    'ProductCode',
+    'productCode',
+    'SKU',
+    'sku',
+  ] as const) {
+    const value = diagnosticScalar(args[key])
+    if (value !== undefined && value !== 'null (recorded)') return value
+  }
+  return undefined
+}
+
+function safeDiagnosticBundle(
+  request: DashboardInvoiceDetail['request'] | DashboardCreditNoteDetail['request'],
+) {
+  return JSON.stringify(
+    {
+      requestId: request.requestId,
+      documentType: request.documentType,
+      fiscalizationStatus: request.fiscalizationStatus,
+      failureDiagnostic: request.failureDiagnostic ?? null,
+      lastError: request.lastError,
+      ...('deviceOutcome' in request && request.deviceOutcome
+        ? { deviceOutcome: request.deviceOutcome }
+        : {}),
+      attempts: request.attempts.map((attempt) => ({
+        attemptNumber: attempt.attemptNumber,
+        ...('outcome' in attempt
+          ? {
+              outcome: attempt.outcome,
+              stage: attempt.stage,
+              errorCode: attempt.errorCode,
+              errorMessage: attempt.errorMessage,
+            }
+          : {
+              status: attempt.status,
+              stage: attempt.stage,
+              errorCategory: attempt.errorCategory,
+              errorDetails: attempt.errorDetails,
+            }),
+        failureDiagnostic: attempt.failureDiagnostic ?? null,
+        ...('deviceEvidence' in attempt && attempt.deviceEvidence
+          ? {
+              deviceEvidence: attempt.deviceEvidence.map((event) =>
+                Object.fromEntries(
+                  safeDiagnosticCopyFields.flatMap((key) =>
+                    key in event ? [[key, event[key]]] : [],
+                  ),
+                ),
+              ),
+            }
+          : {}),
+      })),
+    },
+    null,
+    2,
+  )
+}
+
+function DeviceCommandEvidence({
+  event,
+  index,
+}: {
+  event: CreditNoteDeviceEvidence
+  index: number
+}) {
+  const productName = commandArgumentProductName(event)
+  const recordedError = diagnosticScalar(
+    event.errorMessage ??
+      event.errorDetails ??
+      (typeof event.error === 'string' ? event.error : event.error?.message),
+  )
+  const stageLabel =
+    event.stage === 'CREDIT_NOTE_OPEN'
+      ? 'Receipt opening'
+      : event.stage === 'CREDIT_NOTE_LINE'
+        ? 'Credit-note line registration'
+        : event.stage
+          ? 'Recorded device step'
+          : 'Device command'
+  const outcome =
+    event.outcome === 'command_error'
+      ? 'The device returned a command error.'
+      : event.outcome === 'response_received' && event.resultCode === 0
+        ? 'The command succeeded (recorded device result code 0).'
+        : event.outcome === 'response_received'
+          ? 'A response was received.'
+          : event.outcome
+            ? `Recorded outcome: ${event.outcome}`
+            : event.status
+              ? `Legacy status: ${event.status}`
+              : 'Outcome not reported'
+
+  return (
+    <article className="api-attempt-card" aria-label={`Command evidence event ${index + 1}`}>
+      <strong>
+        {index + 1}. {stageLabel}
+      </strong>
+      <DetailLine label="Recorded command outcome" value={outcome} />
+      {productName && <DetailLine label="Affected product or item" value={productName} />}
+      {recordedError && <DetailLine label="Recorded command error" value={recordedError} />}
+      <details>
+        <summary>Technical command details</summary>
+        {Object.entries(commandScalarLabels).map(([key, label]) => {
+          const value = diagnosticScalar(event[key as keyof CreditNoteDeviceEvidence])
+          return value === undefined ? null : <DetailLine key={key} label={label} value={value} />
+        })}
+        {event.arguments && (
+          <section aria-label="Allowlisted command arguments">
+            <h5>Recorded command arguments</h5>
+            {Object.entries(commandArgumentLabels).map(([key, label]) => {
+              const value = diagnosticScalar(
+                event.arguments?.[key as keyof NonNullable<CreditNoteDeviceEvidence['arguments']>],
+              )
+              return value === undefined ? null : (
+                <DetailLine key={key} label={label} value={value} />
+              )
+            })}
+          </section>
+        )}
+        {event.error && typeof event.error === 'object' && (
+          <section aria-label="Allowlisted device error evidence">
+            <h5>Recorded device error fields</h5>
+            {Object.entries(event.error).map(([key, value]) => {
+              const display = diagnosticScalar(value)
+              return display === undefined ? null : (
+                <DetailLine key={key} label={`Device error ${key}`} value={display} />
+              )
+            })}
+          </section>
+        )}
+      </details>
+    </article>
+  )
+}
+
 export function RecordDrawer({
   selected,
   onClose,
@@ -1818,11 +2060,7 @@ export function RecordDrawer({
                         <>
                           <DetailLine
                             label="Technical error detail"
-                            value={
-                              attempt.outcome === 'failed'
-                                ? 'Omitted from this response.'
-                                : 'Not reported.'
-                            }
+                            value={attempt.errorMessage ?? 'Not reported.'}
                           />
                           {attempt.receiptNumber && (
                             <DetailLine
@@ -1836,19 +2074,26 @@ export function RecordDrawer({
                         <>
                           <DetailLine
                             label="Technical error detail"
-                            value={
-                              attempt.status === 'FAILED'
-                                ? 'Omitted from this response.'
-                                : 'Not reported.'
-                            }
+                            value={attempt.errorDetails ?? 'Not reported.'}
                           />
-                          {attempt.deviceEvidence.map((evidence, index) => (
-                            <DetailLine
-                              key={`${attempt.attemptNumber}-${index}`}
-                              label={evidence.command ?? evidence.stage ?? 'G03 command'}
-                              value={evidence.status ?? 'Outcome unavailable'}
-                            />
-                          ))}
+                          {attempt.deviceEvidence?.length ? (
+                            <section
+                              aria-label={`Attempt ${attempt.attemptNumber} command history`}
+                            >
+                              <h4>Ordered device command evidence</h4>
+                              {attempt.deviceEvidence.map((evidence, index) => (
+                                <DeviceCommandEvidence
+                                  key={`${attempt.attemptNumber}-${index}`}
+                                  event={evidence}
+                                  index={index}
+                                />
+                              ))}
+                            </section>
+                          ) : (
+                            <p className="api-muted">
+                              No per-command device evidence was returned.
+                            </p>
+                          )}
                         </>
                       )}
                     </article>
@@ -1862,7 +2107,7 @@ export function RecordDrawer({
                   <AlertCircle size={15} />
                   <div>
                     <strong>Recorded error</strong>
-                    <p>Unrestricted error text is omitted from this response.</p>
+                    <p>{request.lastError.message ?? 'No safe error message was returned.'}</p>
                   </div>
                 </div>
               )}
@@ -1898,11 +2143,33 @@ function ProcessingDiagnostics({
       ? failedAttempt.outcome
       : failedAttempt.status
     : null
+  const errorCategory = failedAttempt
+    ? 'errorCategory' in failedAttempt
+      ? failedAttempt.errorCategory
+      : failedAttempt.errorCode
+    : request.lastError?.code
   const confirmedReceipt = request.confirmedReceiptEvidence && request.evidence !== null
+  const recordedReceiptOutcome =
+    'deviceOutcome' in request ? request.deviceOutcome?.receiptOutcome : undefined
+  const uncertainMutationResponseCode = request.lastError?.message?.match(
+    /^ZFPLabServer may have processed the fiscal mutation; response outcome is uncertain \(ZFPLabServer rejection ([0-9]{1,4})\)\.$/,
+  )?.[1]
+  const receiptOutcomeSummary = confirmedReceipt
+    ? 'Confirmed fiscal receipt evidence persisted'
+    : recordedReceiptOutcome === undefined
+      ? 'No confirmed fiscal receipt evidence; device outcome is not established here'
+      : `Recorded outcome: ${diagnosticScalar(recordedReceiptOutcome)}; no confirmed receipt evidence`
 
   return (
     <section className="api-detail-section" aria-label="Processing diagnostics">
       <h3>Processing diagnostics</h3>
+      <button
+        className="button secondary"
+        type="button"
+        onClick={() => copy(safeDiagnosticBundle(request))}
+      >
+        <Clipboard size={14} aria-hidden="true" /> Copy diagnostic evidence
+      </button>
       <FailureDiagnostic diagnostic={request.failureDiagnostic} />
       <DetailLine
         label="Affected document"
@@ -1927,11 +2194,52 @@ function ProcessingDiagnostics({
         label="Latest stage with recorded error"
         value={failedAttempt?.stage ?? 'Not reported'}
       />
+      {failedAttempt && (
+        <>
+          <DetailLine
+            label="Failed command"
+            value={request.failureDiagnostic?.evidence.commandName ?? 'Not recorded'}
+          />
+          <DetailLine
+            label="Affected product"
+            value={
+              request.failureDiagnostic?.evidence.itemName ??
+              request.failureDiagnostic?.evidence.sku ??
+              'Not established'
+            }
+          />
+        </>
+      )}
       <DetailLine label="Recorded attempt outcome" value={outcome ?? 'Not reported'} />
+      {uncertainMutationResponseCode && (
+        <DetailLine
+          label="Recorded ZFPLabServer response code"
+          value={uncertainMutationResponseCode}
+        />
+      )}
+      <DetailLine label="Recorded error category" value={errorCategory ?? 'Not reported'} />
       <DetailLine
         label="Technical error detail"
-        value={failedAttempt || request.lastError ? 'Omitted from this response.' : 'Not reported.'}
+        value={
+          (failedAttempt &&
+            ('errorMessage' in failedAttempt
+              ? failedAttempt.errorMessage
+              : failedAttempt.errorDetails)) ||
+          request.lastError?.message ||
+          'Not reported.'
+        }
       />
+      {'deviceOutcome' in request && request.deviceOutcome && (
+        <section className="api-evidence-block" aria-label="Recorded device outcome evidence">
+          <h4>Recorded device outcome evidence</h4>
+          {Object.entries(deviceOutcomeLabels).map(([key, label]) => {
+            const value = diagnosticScalar(
+              request.deviceOutcome?.[key as keyof CreditNoteDeviceOutcome],
+            )
+            return value === undefined ? null : <DetailLine key={key} label={label} value={value} />
+          })}
+        </section>
+      )}
       <h4>Persisted evidence</h4>
       <DetailLine
         label="Device contact"
@@ -1941,14 +2249,7 @@ function ProcessingDiagnostics({
             : 'Not established by this API response; an attempt alone does not prove contact'
         }
       />
-      <DetailLine
-        label="Fiscal receipt outcome"
-        value={
-          confirmedReceipt
-            ? 'Confirmed fiscal receipt evidence persisted'
-            : 'No confirmed fiscal receipt evidence; device outcome is not established here'
-        }
-      />
+      <DetailLine label="Fiscal receipt outcome" value={receiptOutcomeSummary} />
       <DetailLine
         label="Zoho writeback state"
         value={request.writeback?.status ?? request.writebackStatus}

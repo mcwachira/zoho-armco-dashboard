@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { receiptReconciliationSchema } from './reconciliation-contracts.js'
+import { safeDiagnosticText } from './diagnostic-safety.js'
 
 /**
  * Narrow source bindings include user-provided Zoho response samples.
@@ -33,9 +34,11 @@ const safeSnapshotDecimal = z
 // Retain bounded source text so reconciliation distinguishes invalid from absent.
 // Rendering validates hyperlinks separately with safeVerificationUrl.
 const verificationUrlText = z.string().max(2048).nullish().catch(undefined)
+const diagnosticText = z.string().max(10_000).nullish().catch(undefined)
 
 const tax = z.object({ tax_id: sourceId, tax_name: text, tax_percentage: value, tax_amount: value })
 const line = z.object({
+  line_item_id: sourceId,
   item_id: sourceId,
   sku: text,
   unit: text,
@@ -52,7 +55,22 @@ const line = z.object({
   tax_name: text,
   tax_percentage: value,
   tax_amount: value,
+  tax_category_code: text,
+  tax_category_name: text,
   item_total: value,
+  line_item_taxes: z
+    .array(
+      z.object({
+        tax_id: sourceId,
+        tax_name: text,
+        tax_amount: value,
+        tax_percentage: value,
+        tax_specific_type: text,
+      }),
+    )
+    .max(100)
+    .nullish()
+    .catch(undefined),
 })
 const address = z.object({
   attention: text,
@@ -83,6 +101,7 @@ export const provisionalZohoDocumentSchema = z.object({
   balance: value,
   payment_made: value,
   credits_applied: value,
+  total_credits_used: value,
   sub_total: value,
   discount_total: value,
   discount: value,
@@ -102,6 +121,17 @@ export const provisionalZohoDocumentSchema = z.object({
     .max(2000)
     .nullish()
     .catch(undefined),
+  invoices_credited: z
+    .array(
+      z.object({
+        invoice_id: sourceId,
+        invoice_number: text,
+        credited_amount: value,
+      }),
+    )
+    .max(100)
+    .nullish()
+    .catch(undefined),
 })
 
 // These are provisional field names, including the nested attempt projection.
@@ -119,7 +149,7 @@ const upstreamCommand = z
   })
   .strict()
 
-const upstreamAttempt = z
+const legacyUpstreamAttempt = z
   .object({
     attemptNumber: value,
     status: text,
@@ -132,6 +162,35 @@ const upstreamAttempt = z
   })
   .strict()
 
+const invoiceUpstreamAttempt = z
+  .object({
+    attemptNumber: value,
+    outcome: z.enum(['succeeded', 'failed', 'outcome_unknown']).nullish(),
+    startedAt: text,
+    completedAt: text,
+    errorCode: diagnosticText,
+    errorMessage: diagnosticText,
+  })
+  .strict()
+
+const creditNoteUpstreamAttempt = z
+  .object({
+    attemptNumber: value,
+    stage: text,
+    status: text,
+    startedAt: text,
+    completedAt: text,
+    errorCategory: diagnosticText,
+    errorDetails: diagnosticText,
+  })
+  .strict()
+
+const upstreamAttempt = z.union([
+  legacyUpstreamAttempt,
+  invoiceUpstreamAttempt,
+  creditNoteUpstreamAttempt,
+])
+
 /** Bounded wire shape accepted only inside the server-side BFF boundary. */
 export const provisionalFiscalizationUpstreamSchema = z
   .object({
@@ -140,7 +199,24 @@ export const provisionalFiscalizationUpstreamSchema = z
     executionStatus: text,
     deviceOutcome: text,
     kraTransmissionStatus: text,
+    transmissionStatus: z.enum(['TRANSMISSION_PENDING', 'TRANSMISSION_CONFIRMED']).nullish(),
     writebackStatus: text,
+    reconciliationStatus: z.string().min(1).max(64).nullish(),
+    attemptCount: z.number().int().nonnegative().nullish(),
+    errorCategory: diagnosticText,
+    errorDetails: diagnosticText,
+    outcomeUnknownReason: diagnosticText,
+    failure: z.unknown().optional(),
+    manualReview: z.unknown().nullish(),
+    capabilityBlockers: z.array(z.string().max(128)).max(100).nullish(),
+    originalInvoice: z
+      .object({
+        zohoInvoiceId: text,
+        invoiceNumber: text,
+        cuReceiptNumber: text,
+      })
+      .strict()
+      .nullish(),
     submittedAt: text,
     startedAt: text,
     completedAt: text,
@@ -194,7 +270,9 @@ export const provisionalFiscalizationUpstreamSchema = z
       .strict()
       .nullish(),
     cuReceiptNumber: text,
+    receiptNumber: text,
     kraQrUrl: verificationUrlText,
+    qrCode: verificationUrlText,
     fiscalizedAt: text,
     deviceResult: text,
     errorCode: text,
@@ -294,6 +372,7 @@ export const safeDocumentReconciliationSchema = receiptReconciliationSchema
   })
   .strict()
 const safeCommand = z.object({ command: safeCommandName }).strict()
+const safeAttemptText = z.string().max(500).transform(safeDiagnosticText)
 const safeAttempt = z
   .object({
     attemptNumber: z
@@ -305,7 +384,15 @@ const safeAttempt = z
           .refine((value) => Number(value) >= 1 && Number(value) <= 1000),
       ])
       .optional(),
-    status: safeFiscalStatus.optional(),
+    status: z
+      .union([safeFiscalStatus, z.enum(['succeeded', 'failed', 'outcome_unknown'])])
+      .optional(),
+    outcome: z.enum(['succeeded', 'failed', 'outcome_unknown']).optional(),
+    stage: z.string().max(128).optional(),
+    errorCode: safeAttemptText.optional(),
+    errorMessage: safeAttemptText.optional(),
+    errorCategory: safeAttemptText.optional(),
+    errorDetails: safeAttemptText.optional(),
     startedAt: safeTimestamp.optional(),
     completedAt: safeTimestamp.optional(),
     commandSequence: z.array(safeCommand).max(1000).optional(),
@@ -321,6 +408,20 @@ export const provisionalFiscalizationSchema = z
     deviceOutcome: safeFiscalStatus.optional(),
     kraTransmissionStatus: safeTransmissionStatus.optional(),
     writebackStatus: safeWritebackStatus.optional(),
+    reconciliationStatus: z.enum(['CONFIRMED', 'PENDING']).optional(),
+    attemptCount: z.number().int().nonnegative().optional(),
+    errorCategory: safeAttemptText.optional(),
+    errorDetails: safeAttemptText.optional(),
+    outcomeUnknownReason: safeAttemptText.optional(),
+    capabilityBlockers: z.array(z.string().max(128)).max(100).optional(),
+    originalInvoice: z
+      .object({
+        zohoInvoiceId: safeRequestId.nullable().optional(),
+        invoiceNumber: z.string().max(128).nullable().optional(),
+        cuReceiptNumber: safeReceiptNumber.nullable().optional(),
+      })
+      .strict()
+      .optional(),
     submittedAt: safeTimestamp.optional(),
     startedAt: safeTimestamp.optional(),
     completedAt: safeTimestamp.optional(),

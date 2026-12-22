@@ -711,7 +711,7 @@ describe('invoice and credit-note processing error visibility', () => {
       expect(within(diagnostics).queryByText(message)).not.toBeInTheDocument()
       expect(
         within(diagnostics).getByText('Technical error detail').nextElementSibling,
-      ).toHaveTextContent('Omitted from this response.')
+      ).toHaveTextContent('Not reported.')
       expect(within(diagnostics).getByText('Device contact').nextElementSibling).toHaveTextContent(
         'Not established by this API response; an attempt alone does not prove contact',
       )
@@ -767,7 +767,7 @@ describe('invoice and credit-note processing error visibility', () => {
     ).not.toBeInTheDocument()
     expect(
       within(diagnostics).getByText('Technical error detail').nextElementSibling,
-    ).toHaveTextContent('Omitted from this response.')
+    ).toHaveTextContent('Not reported')
     expect(within(diagnostics).getByText('Device contact').nextElementSibling).toHaveTextContent(
       'Not established',
     )
@@ -911,7 +911,9 @@ describe('Phase 2B request and attempt projections', () => {
     const diagnostic = within(current).getByRole('region', { name: 'Request diagnostic' })
     expect(diagnostic).toHaveTextContent('Uncertain')
     expect(diagnostic).toHaveTextContent('PENDING')
-    expect(current).toHaveTextContent('Unrestricted diagnostic text is omitted from this response.')
+    expect(current).toHaveTextContent(
+      'A persisted operation failure is observed; its underlying cause is not established.',
+    )
     expect(current).not.toHaveTextContent('Synthetic command response.')
   })
 
@@ -922,8 +924,11 @@ describe('Phase 2B request and attempt projections', () => {
     expect(history[0]).toHaveTextContent('Item registration')
     expect(history[1]).toHaveTextContent('Receipt opening')
     expect(
-      screen.getAllByText(/Unrestricted diagnostic text is omitted/).length,
+      screen.getAllByText(
+        'A persisted operation failure is observed; its underlying cause is not established.',
+      ).length,
     ).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('Synthetic recorded failure.')).toHaveLength(2)
     expect(screen.queryByText('Synthetic command response.')).not.toBeInTheDocument()
   })
 

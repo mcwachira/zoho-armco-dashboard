@@ -5,7 +5,10 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { projectCreditNoteRequestDetail } from '../../../api/_lib/request-detail-evidence-projection'
+import {
+  projectCreditNoteRequestDetail,
+  projectInvoiceRequestDetail,
+} from '../../../api/_lib/request-detail-evidence-projection'
 
 vi.mock('@/lib/auth/AuthProvider', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
 
@@ -69,13 +72,13 @@ describe('authenticated operational views', () => {
           stage: 'CREDIT_NOTE_LINE',
           status: 'FAILED',
           errorCategory: 'device_rejection_40',
-          errorDetails: 'ZFPLabServer command failed with result code 40',
+          errorDetails: 'ZFPLabServer command failed with result code 40.',
           deviceEvidence: [],
         },
       ],
       lastError: {
         code: 'device_rejection_40',
-        message: 'ZFPLabServer command failed with result code 40',
+        message: 'ZFPLabServer command failed with result code 40.',
       },
       confirmedReceiptEvidence: false,
       evidence: null,
@@ -83,8 +86,10 @@ describe('authenticated operational views', () => {
       writebackStatus: 'not_attempted',
     }
     const fetch = vi.fn(async (path: string) => {
-      if (path.includes('/credit-note?'))
-        return jsonResponse(projectCreditNoteRequestDetail({ request }))
+      if (path.includes('/credit-note?')) {
+        const projected = projectCreditNoteRequestDetail({ request })
+        return jsonResponse(projected)
+      }
       return new Response('', { status: 404 })
     })
     vi.stubGlobal('fetch', fetch)
@@ -106,13 +111,13 @@ describe('authenticated operational views', () => {
     expect(within(diagnostics).getByText('CN031182')).toBeInTheDocument()
     expect(within(diagnostics).getByText('RECONCILIATION_REQUIRED')).toBeInTheDocument()
     expect(within(diagnostics).getByText('CREDIT_NOTE_LINE')).toBeInTheDocument()
-    expect(within(diagnostics).queryByText('device_rejection_40')).not.toBeInTheDocument()
+    expect(within(diagnostics).getByText('device_rejection_40')).toBeInTheDocument()
     expect(
-      within(diagnostics).queryByText('ZFPLabServer command failed with result code 40'),
-    ).not.toBeInTheDocument()
+      within(diagnostics).getByText('ZFPLabServer command failed with result code 40.'),
+    ).toBeInTheDocument()
     expect(
       within(diagnostics).getByText('Technical error detail').nextElementSibling,
-    ).toHaveTextContent('Omitted from this response.')
+    ).toHaveTextContent('ZFPLabServer command failed with result code 40.')
     expect(
       within(diagnostics).getByText('Latest error attempt number').nextElementSibling,
     ).toHaveTextContent('3')
@@ -120,11 +125,334 @@ describe('authenticated operational views', () => {
       within(diagnostics).getByText('Latest error attempt timestamp').nextElementSibling,
     ).toHaveTextContent(new Date(completedAt).toLocaleString())
     expect(
-      within(diagnostics).getByText('Fiscal receipt outcome').nextElementSibling,
+      within(diagnostics).getAllByText('Fiscal receipt outcome')[0]!.nextElementSibling,
     ).toHaveTextContent('No confirmed fiscal receipt evidence')
     expect(
       within(diagnostics).getByText('Zoho writeback state').nextElementSibling,
     ).toHaveTextContent('not_attempted')
+  }, 15_000)
+
+  it('renders ordered product command evidence, uncertainty, technical fields and copies only safe diagnostics', async () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DATA_MODE', 'api')
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    const { mockCreditNotes, mockCreditNoteDetails } = await import('./mock-api-fixtures')
+    const source = mockCreditNoteDetails[mockCreditNotes[1]!.requestId]!
+    const baseAttempt = source.request.attempts[0]!
+    const productAttempts = new Set([1, 5, 7, 11, 12, 13])
+    const request = {
+      ...source.request,
+      documentNumber: 'CN031375',
+      fiscalizationStatus: 'RECONCILIATION_REQUIRED',
+      deviceOutcome: {
+        open: 'acknowledged',
+        failingStage: 'CREDIT_NOTE_LINE',
+        failedCommandTransmitted: null,
+        closeAttempted: false,
+        closeCommandTransmitted: false,
+        receiptOutcome: 'unknown',
+      },
+      failureDiagnostic: {
+        category: 'device_rejection' as const,
+        evidenceConfidence: 'CONFIRMED' as const,
+        causeConfidence: 'UNKNOWN' as const,
+        summary: 'Fiscal device rejected a product line.',
+        observedFailure: 'ZFPLabServer command failed with result code 40.',
+        explanation: 'The recorded rejection does not establish the underlying device cause.',
+        guidance: 'Review the attempt and reconciliation evidence before taking further action.',
+        fiscalOutcome: 'uncertain' as const,
+        reconciliationState: 'PENDING' as const,
+        writebackState: 'not_attempted' as const,
+        evidence: {
+          commandName: 'SellPLUfromExtDB',
+          errorCode: 'device_rejection_40',
+          parsedDeviceResultCode: 40,
+          attemptNumber: 13,
+        },
+      },
+      attempts: Array.from({ length: 13 }, (_, index) => {
+        const attemptNumber = index + 1
+        const productFailure = productAttempts.has(attemptNumber)
+        const openEvent = {
+          command: null,
+          status: null,
+          commandName: 'OpenCreditNoteWithFreeCustomerData',
+          outcome: 'response_received',
+          stage: 'CREDIT_NOTE_OPEN',
+          httpStatus: 200,
+          resultCode: 0,
+        }
+        const firstProductEvent = {
+          command: null,
+          status: null,
+          commandName: 'SellPLUfromExtDB',
+          outcome: 'response_received',
+          stage: 'CREDIT_NOTE_LINE',
+          httpStatus: 200,
+          resultCode: 0,
+          commandSequence: 1,
+          productLineNumber: 1,
+          arguments: { NamePLU: 'SERVICE ITEM', Quantity: '1' },
+        }
+        const failedProductEvent = {
+          command: null,
+          status: null,
+          commandName: 'SellPLUfromExtDB',
+          outcome: 'command_error',
+          stage: 'CREDIT_NOTE_LINE',
+          commandSequence: 2,
+          productLineNumber: 2,
+          arguments: {
+            NamePLU: 'TRANSPORT CHARGES',
+            Price: '600',
+            Quantity: '1',
+            MeasureUnit: 'EA',
+            OptionVATClass: 'A',
+            VATGrRate: '16',
+            customerPin: 'SYNTHETIC-PRIVATE-PIN',
+          },
+          error: {
+            name: 'TremolDeviceError',
+            message: 'ZFPLabServer command failed with result code 40.',
+            resultCode: 40,
+            ste1: '30',
+            ste2: '3E',
+            fpLibErrorCode: '0E',
+          },
+        }
+        const openFailureEvent = {
+          command: null,
+          status: null,
+          commandName: 'OpenCreditNoteWithFreeCustomerData',
+          outcome: 'command_error',
+          stage: 'CREDIT_NOTE_OPEN',
+          error: {
+            message: 'ZFPLabServer command failed with result code 40.',
+            resultCode: 40,
+            ste1: '34',
+            ste2: '32',
+            fpLibErrorCode: '42',
+          },
+        }
+        return {
+          ...baseAttempt,
+          attemptNumber,
+          stage: productFailure ? 'CREDIT_NOTE_LINE' : 'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+          status: 'FAILED',
+          errorCategory: 'device_rejection_40',
+          errorDetails: 'ZFPLabServer command failed with result code 40.',
+          deviceEvidence: productFailure
+            ? [openEvent, firstProductEvent, failedProductEvent]
+            : [openFailureEvent],
+        }
+      }),
+      lastError: {
+        code: 'device_rejection_40',
+        message: 'ZFPLabServer command failed with result code 40.',
+      },
+      confirmedReceiptEvidence: false,
+      evidence: null,
+      transmissionStatus: null,
+      writebackStatus: 'not_attempted',
+    }
+    const fetch = vi.fn(async (path: string) => {
+      if (path.includes('/credit-note?')) {
+        const projected = projectCreditNoteRequestDetail({ request })
+        return jsonResponse(projected)
+      }
+      return new Response('', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const { RecordDrawer } = await import('./ApiOperationalPages')
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter>
+          <RecordDrawer
+            selected={{ kind: 'credit_note', id: request.requestId }}
+            onClose={() => {}}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const diagnostics = await screen.findByRole('region', { name: 'Processing diagnostics' })
+    expect(
+      within(diagnostics).getByText('Underlying cause confidence').nextElementSibling,
+    ).toHaveTextContent('UNKNOWN')
+    expect(
+      within(diagnostics).getByText('Recorded receipt outcome').nextElementSibling,
+    ).toHaveTextContent('unknown')
+    expect(
+      within(diagnostics).getByText('Receipt close attempted').nextElementSibling,
+    ).toHaveTextContent('false')
+    expect(
+      within(diagnostics).getAllByText('Fiscal receipt outcome')[1]!.nextElementSibling,
+    ).toHaveTextContent('Recorded outcome: unknown; no confirmed receipt evidence')
+    expect(within(diagnostics).getByText('Recommended action:').closest('p')).toHaveTextContent(
+      request.failureDiagnostic.guidance,
+    )
+
+    const attemptHistory = screen.getByText('Attempt history').closest('section')!
+    expect(
+      within(attemptHistory).getAllByRole('article', { name: /Command evidence event/ }),
+    ).toHaveLength(25)
+    expect(within(attemptHistory).getAllByText('TRANSPORT CHARGES')).toHaveLength(12)
+    expect(
+      within(attemptHistory).getAllByText('ZFPLabServer command failed with result code 40.')
+        .length,
+    ).toBeGreaterThanOrEqual(26)
+    const firstAttempt = within(attemptHistory).getByRole('region', {
+      name: 'Attempt 1 command history',
+    })
+    expect(
+      within(firstAttempt).getAllByRole('article', { name: /Command evidence event/ }),
+    ).toHaveLength(3)
+    const firstAttemptEvents = within(firstAttempt).getAllByRole('article', {
+      name: /Command evidence event/,
+    })
+    await userEvent.click(within(firstAttemptEvents[2]!).getByText('Technical command details'))
+    expect(
+      within(firstAttemptEvents[2]!).getByText('Serialized command price').nextElementSibling,
+    ).toHaveTextContent('600')
+    expect(
+      within(firstAttemptEvents[2]!).getByText('Device error ste1').nextElementSibling,
+    ).toHaveTextContent('30')
+    expect(
+      within(firstAttemptEvents[2]!).getByText('Device error ste2').nextElementSibling,
+    ).toHaveTextContent('3E')
+    expect(
+      within(firstAttemptEvents[2]!).getByText('Device error fpLibErrorCode').nextElementSibling,
+    ).toHaveTextContent('0E')
+    expect(
+      within(firstAttemptEvents[0]!).getByText(
+        'The command succeeded (recorded device result code 0).',
+      ),
+    ).toBeInTheDocument()
+
+    await userEvent.click(
+      within(diagnostics).getByRole('button', { name: 'Copy diagnostic evidence' }),
+    )
+    expect(writeText).toHaveBeenCalledOnce()
+    const copied = JSON.parse(writeText.mock.calls[0]![0])
+    expect(copied.deviceOutcome.receiptOutcome).toBe('unknown')
+    expect(copied.attempts).toHaveLength(13)
+    expect(
+      copied.attempts[0].deviceEvidence.map((event: { commandName?: string }) => event.commandName),
+    ).toEqual(['OpenCreditNoteWithFreeCustomerData', 'SellPLUfromExtDB', 'SellPLUfromExtDB'])
+    expect(writeText.mock.calls[0]![0]).not.toContain('SYNTHETIC-PRIVATE-PIN')
+  }, 15_000)
+
+  it('shows an uncertain invoice response without fabricating command evidence or retry safety', async () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DATA_MODE', 'api')
+    const { mockInvoices, mockInvoiceDetails } = await import('./mock-api-fixtures')
+    const source = mockInvoiceDetails[mockInvoices[1]!.requestId]!
+    const request = {
+      ...source.request,
+      documentNumber: 'NVS000212',
+      fiscalizationStatus: 'OutcomeUnknown',
+      transmissionStatus: 'TRANSMISSION_PENDING',
+      writebackStatus: 'not_attempted',
+      confirmedReceiptEvidence: false,
+      receiptNumber: null,
+      qrCode: null,
+      evidence: null,
+      lastError: {
+        code: 'device_transport',
+        message:
+          'ZFPLabServer may have processed the fiscal mutation; response outcome is uncertain (ZFPLabServer rejection 35).',
+      },
+      failureDiagnostic: {
+        category: 'unknown' as const,
+        evidenceConfidence: 'CONFIRMED' as const,
+        causeConfidence: 'UNKNOWN' as const,
+        summary: 'Fiscalization outcome is uncertain.',
+        observedFailure:
+          'ZFPLabServer may have processed the fiscal mutation; response outcome is uncertain (ZFPLabServer rejection 35).',
+        explanation: 'The response does not establish whether a fiscal receipt was issued.',
+        guidance: 'Review persisted receipt and reconciliation evidence before further action.',
+        fiscalOutcome: 'uncertain' as const,
+        writebackState: 'not_attempted' as const,
+        evidence: {},
+      },
+      attempts: [
+        {
+          attemptNumber: 1,
+          stage: 'device',
+          outcome: 'outcome_unknown',
+          startedAt: '2026-12-21T12:04:53.982Z',
+          completedAt: '2026-12-21T12:04:55.467Z',
+          receiptNumber: null,
+          qrCode: null,
+          issuedAt: null,
+          errorCode: 'device_transport',
+          errorMessage:
+            'ZFPLabServer may have processed the fiscal mutation; response outcome is uncertain (ZFPLabServer rejection 35).',
+        },
+      ],
+    }
+    const fetch = vi.fn(async (path: string) => {
+      if (path.includes('/invoice?')) return jsonResponse(projectInvoiceRequestDetail({ request }))
+      return new Response('', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const { RecordDrawer } = await import('./ApiOperationalPages')
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter>
+          <RecordDrawer selected={{ kind: 'invoice', id: request.requestId }} onClose={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const diagnostics = await screen.findByRole('region', { name: 'Processing diagnostics' })
+    expect(
+      within(diagnostics).getAllByText(
+        'ZFPLabServer may have processed the fiscal mutation; response outcome is uncertain (ZFPLabServer rejection 35).',
+      ),
+    ).toHaveLength(2)
+    expect(
+      within(diagnostics).getByText('Underlying cause confidence').nextElementSibling,
+    ).toHaveTextContent('UNKNOWN')
+    expect(within(diagnostics).getByText('Failed command').nextElementSibling).toHaveTextContent(
+      'Not recorded',
+    )
+    expect(within(diagnostics).getByText('Affected product').nextElementSibling).toHaveTextContent(
+      'Not established',
+    )
+    expect(
+      within(diagnostics).getByText('Latest stage with recorded error').nextElementSibling,
+    ).toHaveTextContent('device')
+    expect(
+      within(diagnostics).getByText('Recorded attempt outcome').nextElementSibling,
+    ).toHaveTextContent('outcome_unknown')
+    expect(
+      within(diagnostics).getByText('Recorded ZFPLabServer response code').nextElementSibling,
+    ).toHaveTextContent('35')
+    expect(
+      within(diagnostics).getByText('Latest error attempt number').nextElementSibling,
+    ).toHaveTextContent('1')
+    expect(screen.getByText('Transmission').nextElementSibling).toHaveTextContent(
+      'TRANSMISSION_PENDING',
+    )
+    expect(
+      within(diagnostics).getAllByText('Fiscal receipt outcome')[1]!.nextElementSibling,
+    ).toHaveTextContent(
+      'No confirmed fiscal receipt evidence; device outcome is not established here',
+    )
+    expect(
+      within(diagnostics).getByText('Zoho writeback state').nextElementSibling,
+    ).toHaveTextContent('not_attempted')
+    expect(screen.queryByText('No persisted attempts.')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Command evidence event/)).not.toBeInTheDocument()
   }, 15_000)
 
   it('opens a filtered credit-note deep link and keeps writeback independent of fiscalization', async () => {

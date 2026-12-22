@@ -251,7 +251,8 @@ describe('user-provided Zoho source samples inside the existing dashboard envelo
     const lines = screen.getByRole('region', { name: 'Line items table' })
     const cells = within(within(lines).getAllByRole('row')[1]).getAllByRole('cell')
     expect(within(lines).getByText('Tax ID: 903000000000356')).toBeInTheDocument()
-    for (const column of [4, 6, 7, 8]) expect(cells[column]).toHaveTextContent('—')
+    for (const column of [4, 6, 7]) expect(cells[column]).toHaveTextContent('—')
+    expect(cells[8]).toHaveTextContent('Unavailable')
     expect(within(lines).queryByText(/%/)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Open KRA verification' })).not.toBeInTheDocument()
   })
@@ -407,7 +408,7 @@ describe('document registers with synthetic provisional-field fixtures', () => {
       )
       expect(screen.getByText('fixture-request-42')).toBeInTheDocument()
       expect(screen.getByText('Succeeded')).toBeInTheDocument()
-      expect(screen.getByText('Failed')).toBeInTheDocument()
+      expect(screen.getAllByText('Failed')).toHaveLength(2)
       expect(screen.getByRole('link', { name: 'Open KRA verification' })).toHaveAttribute(
         'href',
         safeFiscalizationFixture.kraQrUrl,

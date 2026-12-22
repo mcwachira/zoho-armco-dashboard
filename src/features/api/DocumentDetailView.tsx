@@ -32,10 +32,19 @@ export function DocumentStatus({
 
 /** Reuse the source relationship in registers and detail; reference text is not an ID. */
 export function RelatedInvoice({ document }: { document: ProvisionalDocument }) {
-  const references = document.invoices?.filter(
+  const linkedInvoices = document.invoices_credited?.map((invoice) => ({
+    invoice_id: invoice.invoice_id,
+    invoice_number: invoice.invoice_number,
+    amount: invoice.credited_amount,
+  }))
+  const references = (document.invoices?.length ? document.invoices : linkedInvoices)?.filter(
     (invoice) => zohoId(invoice, 'invoice') || invoice.invoice_number,
   )
-  const invoices = references?.length ? references : [document]
+  const directReference =
+    document.invoice_id != null || document.invoice_number
+      ? { invoice_id: document.invoice_id, invoice_number: document.invoice_number }
+      : document
+  const invoices = references?.length ? references : [directReference]
   return (
     <>
       {invoices.map((invoice, index) => {
@@ -79,6 +88,27 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
+function attemptStageLabel(stage: string | undefined) {
+  switch (stage) {
+    case 'CREDIT_NOTE_OUTCOME_UNCERTAIN':
+      return 'Credit-note outcome uncertain'
+    case 'CREDIT_NOTE_REJECTED_BEFORE_OPEN':
+      return 'Credit note rejected before receipt opening'
+    case 'CREDIT_NOTE_LINE':
+      return 'Credit-note line processing'
+    case 'device':
+      return 'Device'
+    default:
+      return stage
+  }
+}
+
+function attemptNumber(value: string | number | undefined) {
+  if (typeof value === 'number') return Number.isSafeInteger(value) ? value : -1
+  if (typeof value === 'string' && /^\d{1,4}$/.test(value)) return Number(value)
+  return -1
+}
+
 export function DocumentDetailView({
   data,
   kind,
@@ -93,6 +123,15 @@ export function DocumentDetailView({
   const doc = data.document
   const fiscal = data.fiscalizationRequest
   const address = doc.billing_address
+  const attempts = fiscal?.attempts ?? []
+  const latestAttempt = [...attempts].sort(
+    (left, right) => attemptNumber(right.attemptNumber) - attemptNumber(left.attemptNumber),
+  )[0]
+  const latestError = latestAttempt?.errorDetails ?? latestAttempt?.errorMessage
+  const recordedError = fiscal?.errorDetails ?? latestError
+  const receiptConfirmed =
+    fiscal?.receiptConfirmed === true ||
+    (fiscal?.status === 'Succeeded' && Boolean(fiscal.cuReceiptNumber && fiscal.kraQrUrl))
   const verificationUrl = safeVerificationUrl(fiscal?.kraQrUrl)
   return (
     <article className="document-detail">
@@ -206,6 +245,7 @@ export function DocumentDetailView({
                   <th scope="col" className="document-numeric">
                     Tax amount
                   </th>
+                  <th scope="col">Tax classification</th>
                   <th scope="col" className="document-numeric">
                     Line total
                   </th>
@@ -247,8 +287,42 @@ export function DocumentDetailView({
                       {line.tax_id != null && (
                         <small className="document-line-description">Tax ID: {line.tax_id}</small>
                       )}
+                      {line.line_item_taxes?.map((tax, taxIndex) => (
+                        <small
+                          className="document-line-description"
+                          key={`${index}-tax-${taxIndex}`}
+                        >
+                          {tax.tax_name || 'Recorded line tax'}
+                          {tax.tax_percentage != null ? ` · ${tax.tax_percentage}%` : ''}
+                        </small>
+                      ))}
                     </td>
-                    <td className="document-numeric">{documentAmount(line.tax_amount)}</td>
+                    <td className="document-numeric">
+                      {line.line_item_taxes?.length
+                        ? line.line_item_taxes.map((tax, taxIndex) => (
+                            <small
+                              className="document-line-description"
+                              key={`${index}-tax-amount-${taxIndex}`}
+                            >
+                              {tax.tax_name || 'Tax'}: {documentAmount(tax.tax_amount)}
+                            </small>
+                          ))
+                        : documentAmount(line.tax_amount)}
+                    </td>
+                    <td>
+                      {line.tax_category_code || line.tax_category_name ? (
+                        <>
+                          {line.tax_category_code || '—'}
+                          {line.tax_category_name && (
+                            <small className="document-line-description">
+                              {line.tax_category_name}
+                            </small>
+                          )}
+                        </>
+                      ) : (
+                        'Unavailable'
+                      )}
+                    </td>
                     <td className="document-numeric">{documentAmount(line.item_total)}</td>
                     <td>
                       {line.hs_code || 'Unavailable'}
@@ -307,6 +381,9 @@ export function DocumentDetailView({
               <Field label="Credits applied">{documentAmount(doc.credits_applied)}</Field>
             </>
           )}
+          {kind === 'credit_note' && (
+            <Field label="Credits used">{documentAmount(doc.total_credits_used)}</Field>
+          )}
         </dl>
       </section>
       <ReceiptReconciliation value={resolveReceiptReconciliation(data)} />
@@ -337,15 +414,21 @@ export function DocumentDetailView({
                 ? documentDate(writebackOperation.completedAt, true)
                 : 'Not completed'}
             </Field>
-            <Field label="Fields written">
+            <Field label="Fields written count">
+              {writebackOperation.fieldsWrittenCount ?? 'Not reported'}
+            </Field>
+            <Field label="Written field names">
               {writebackOperation.fieldsWritten?.length
                 ? writebackOperation.fieldsWritten.join(', ')
-                : null}
+                : 'Names not available'}
             </Field>
-            <Field label="Fields remaining">
+            <Field label="Fields remaining count">
+              {writebackOperation.fieldsRemainingCount ?? 'Not reported'}
+            </Field>
+            <Field label="Remaining field names">
               {writebackOperation.fieldsRemaining?.length
                 ? writebackOperation.fieldsRemaining.join(', ')
-                : null}
+                : 'Names not available'}
             </Field>
             <Field label="Manual intervention required">
               {writebackOperation.manualInterventionRequired == null
@@ -354,13 +437,6 @@ export function DocumentDetailView({
                   ? 'Yes'
                   : 'No'}
             </Field>
-            {writebackOperation.metrics && (
-              <Field label="Writeback metrics">
-                <pre className="document-evidence">
-                  {JSON.stringify(writebackOperation.metrics, null, 2)}
-                </pre>
-              </Field>
-            )}
           </dl>
         </section>
       )}
@@ -390,7 +466,9 @@ export function DocumentDetailView({
               <Field label="Execution status">{fiscal.executionStatus}</Field>
               <Field label="Device outcome">{fiscal.deviceOutcome}</Field>
               <Field label="KRA transmission status">{fiscal.kraTransmissionStatus}</Field>
+              <Field label="Reconciliation status">{fiscal.reconciliationStatus}</Field>
               <Field label="Zoho writeback status">{fiscal.writebackStatus}</Field>
+              <Field label="Attempt count">{fiscal.attemptCount}</Field>
               <Field label="Submitted (Nairobi)">{documentDate(fiscal.submittedAt, true)}</Field>
               <Field label="Execution started (Nairobi)">
                 {documentDate(fiscal.startedAt, true)}
@@ -413,9 +491,39 @@ export function DocumentDetailView({
                     : 'No'}
               </Field>
               <Field label="CU receipt number">{fiscal.cuReceiptNumber}</Field>
+              {kind === 'credit_note' && fiscal.originalInvoice && (
+                <>
+                  <Field label="Original invoice">
+                    {fiscal.originalInvoice.zohoInvoiceId ? (
+                      <Link
+                        to={`/invoices?id=${encodeURIComponent(fiscal.originalInvoice.zohoInvoiceId)}`}
+                        aria-label={`Open original invoice ${fiscal.originalInvoice.invoiceNumber ?? fiscal.originalInvoice.zohoInvoiceId}`}
+                      >
+                        {fiscal.originalInvoice.invoiceNumber ??
+                          fiscal.originalInvoice.zohoInvoiceId}
+                      </Link>
+                    ) : (
+                      fiscal.originalInvoice.invoiceNumber
+                    )}
+                  </Field>
+                  <Field label="Original invoice CU receipt">
+                    {fiscal.originalInvoice.cuReceiptNumber}
+                  </Field>
+                </>
+              )}
               <Field label="Fiscalized at (Nairobi)">
                 {documentDate(fiscal.fiscalizedAt, true)}
               </Field>
+              {fiscal.errorCategory && (
+                <Field label="Recorded error category">{fiscal.errorCategory}</Field>
+              )}
+              {recordedError && <Field label="Recorded technical detail">{recordedError}</Field>}
+              {fiscal.outcomeUnknownReason && (
+                <Field label="Outcome uncertainty">{fiscal.outcomeUnknownReason}</Field>
+              )}
+              {fiscal.capabilityBlockers?.length ? (
+                <Field label="Capability blockers">{fiscal.capabilityBlockers.join(', ')}</Field>
+              ) : null}
               <Field label="KRA QR verification">
                 {verificationUrl ? (
                   <a
@@ -432,6 +540,39 @@ export function DocumentDetailView({
                 )}
               </Field>
             </dl>
+            {fiscal.status === 'RECONCILIATION_REQUIRED' && (
+              <section className="g03-warning" aria-label="Fiscalization requires reconciliation">
+                <h4>Fiscalization requires reconciliation</h4>
+                {fiscal.errorCategory === 'device_rejection_40' && recordedError && (
+                  <p>{recordedError}</p>
+                )}
+                <p>
+                  The available evidence does not establish the underlying cause or whether a fiscal
+                  receipt was issued. Review the recorded attempts and reconciliation evidence
+                  before submitting another physical fiscalization request.
+                </p>
+              </section>
+            )}
+            {latestAttempt && (
+              <dl className="document-fields" aria-label="Latest fiscalization attempt">
+                <Field label="Latest attempt number">{latestAttempt.attemptNumber}</Field>
+                <Field label="Latest attempt outcome">
+                  {latestAttempt.outcome ?? latestAttempt.status}
+                </Field>
+                <Field label="Latest processing stage">
+                  {attemptStageLabel(latestAttempt.stage)}
+                </Field>
+                <Field label="Latest attempt timestamp">
+                  {documentDate(latestAttempt.completedAt ?? latestAttempt.startedAt, true)}
+                </Field>
+              </dl>
+            )}
+            {receiptConfirmed && fiscal.writebackStatus === 'failed' && (
+              <p className="api-note">
+                Fiscal receipt evidence is confirmed and Zoho Books writeback failed. Use the
+                existing writeback recovery path; do not issue another fiscal receipt.
+              </p>
+            )}
             {(fiscal.executionStatus === 'OutcomeUnknown' ||
               fiscal.deviceOutcome === 'OutcomeUnknown' ||
               fiscal.requiresManualReview) && (
@@ -511,47 +652,70 @@ export function DocumentDetailView({
             </div>
             <h3 className="document-attempt-heading">Attempt history</h3>
             {fiscal.attempts?.length ? (
-              <div
-                className="document-table-scroll"
-                tabIndex={0}
-                role="region"
-                aria-label="Attempt history table"
-              >
-                <table className="document-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Attempt</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Started (Nairobi)</th>
-                      <th scope="col">Completed (Nairobi)</th>
-                      <th scope="col">Safe command summary</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {fiscal.attempts.map((attempt, index) => (
-                      <tr key={index}>
-                        <td>{attempt.attemptNumber ?? '—'}</td>
-                        <td>
-                          <DocumentStatus value={attempt.status} source="fiscal" />
-                        </td>
-                        <td>{documentDate(attempt.startedAt, true)}</td>
-                        <td>{documentDate(attempt.completedAt, true)}</td>
-                        <td>
-                          {attempt.commandSequence?.length ? (
-                            <ul className="document-safe-commands">
-                              {attempt.commandSequence.map((command, commandIndex) => (
-                                <li key={commandIndex}>{command.command}</li>
-                              ))}
-                            </ul>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
+              <details className="document-command">
+                <summary>Show {fiscal.attempts.length} recorded attempts</summary>
+                <div
+                  className="document-table-scroll"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Attempt history table"
+                >
+                  <table className="document-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Attempt</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Stage</th>
+                        <th scope="col">Started (Nairobi)</th>
+                        <th scope="col">Completed (Nairobi)</th>
+                        <th scope="col">Recorded diagnostic</th>
+                        <th scope="col">Safe command summary</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {fiscal.attempts.map((attempt, index) => (
+                        <tr key={index}>
+                          <td>{attempt.attemptNumber ?? '—'}</td>
+                          <td>
+                            <DocumentStatus
+                              value={attempt.outcome ?? attempt.status}
+                              source="fiscal"
+                            />
+                          </td>
+                          <td>{attemptStageLabel(attempt.stage) || '—'}</td>
+                          <td>{documentDate(attempt.startedAt, true)}</td>
+                          <td>{documentDate(attempt.completedAt, true)}</td>
+                          <td>
+                            {attempt.errorCategory || attempt.errorCode ? (
+                              <>
+                                <strong>{attempt.errorCategory || attempt.errorCode}</strong>
+                                {(attempt.errorDetails || attempt.errorMessage) && (
+                                  <small className="document-line-description">
+                                    {attempt.errorDetails || attempt.errorMessage}
+                                  </small>
+                                )}
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                          <td>
+                            {attempt.commandSequence?.length ? (
+                              <ul className="document-safe-commands">
+                                {attempt.commandSequence.map((command, commandIndex) => (
+                                  <li key={commandIndex}>{command.command}</li>
+                                ))}
+                              </ul>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
             ) : (
               <p className="document-muted">
                 Attempt history unavailable from the source response.
