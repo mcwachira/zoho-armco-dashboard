@@ -83,6 +83,8 @@ async function invoke(
     authenticated?: boolean
     method?: string
     requestId?: string
+    url?: string
+    query?: ApiRequest['query']
     body?: unknown
     headers?: Record<string, string | string[] | undefined>
     env?: Record<string, string | undefined>
@@ -118,7 +120,8 @@ async function invoke(
   await handleDashboardWritebackRequest(
     {
       method: options.method ?? 'GET',
-      url: `/api/dashboard/writebacks/${route}/${requestId}`,
+      url: options.url ?? `/api/dashboard/writebacks/${route}/${requestId}`,
+      query: options.query,
       body: options.body,
       headers: {
         origin,
@@ -135,6 +138,115 @@ async function invoke(
 }
 
 describe('request-scoped writeback gateway', () => {
+  it.each(['invoice', 'credit_note'] as const)(
+    'accepts Vercel dynamic requestId params for %s and forwards a bodyless GET',
+    async (kind) => {
+      const requestId = `${kind}-request-17`
+      const payload =
+        kind === 'invoice'
+          ? result(requestId)
+          : {
+              requestId,
+              zohoCreditNoteId: 'zoho-credit-note-17',
+              fiscalizationStatus: 'RECONCILIATION_REQUIRED',
+              status: 'pending',
+              creditNoteId: 'zoho-credit-note-17',
+              fieldsWritten: 0,
+              updatedFields: [],
+              errorCategory: null,
+              errorDetails: null,
+              retryCount: null,
+              fieldsRemaining: 6,
+              manualInterventionRequired: false,
+              lastAttemptAt: null,
+              nextRetryAt: null,
+            }
+      const response = await invoke({ kind, requestId, query: { requestId }, payload })
+      expect(response.status()).toBe(200)
+      expect(response.fetch).toHaveBeenCalledOnce()
+      const [target, init] = vi.mocked(response.fetch).mock.calls[0]!
+      expect(String(target)).toContain(encodeURIComponent(requestId))
+      expect(init?.method).toBe('GET')
+      expect(init?.body).toBeUndefined()
+    },
+  )
+
+  it.each([
+    { requestId: 'invoice-request-17', query: { requestId: ['invoice-request-17'] } },
+    { requestId: 'invoice-request-17', query: { requestId: 'different-request' } },
+    { requestId: 'invoice-request-17', url: '/api/dashboard/writebacks/invoices/../other' },
+    { requestId: 'a'.repeat(101) },
+  ])('rejects malformed route identifiers or dynamic parameters: %o', async (input) => {
+    const response = await invoke(input)
+    expect(response.status()).toBe(400)
+    expect(response.fetch).not.toHaveBeenCalled()
+  })
+
+  it('validates the source-supported invoice not_eligible response without treating it as an error', async () => {
+    const payload = {
+      status: 'not_eligible',
+      requestId: 'invoice-request-17',
+      invoiceId: null,
+      updatedFields: [],
+      reason: 'Fiscal receipt evidence is not confirmed.',
+    }
+    const response = await invoke({ payload })
+    expect(response.status()).toBe(200)
+    expect(response.body()).toEqual(payload)
+  })
+
+  it('validates the source-supported credit-note pending response and nullable counters', async () => {
+    const payload = {
+      requestId: 'credit-note-request-17',
+      zohoCreditNoteId: 'zoho-credit-note-17',
+      fiscalizationStatus: 'RECONCILIATION_REQUIRED',
+      status: 'pending',
+      creditNoteId: 'zoho-credit-note-17',
+      fieldsWritten: 0,
+      updatedFields: [],
+      errorCategory: null,
+      errorDetails: null,
+      retryCount: null,
+      fieldsRemaining: 6,
+      manualInterventionRequired: false,
+      lastAttemptAt: null,
+      nextRetryAt: null,
+    }
+    const response = await invoke({
+      kind: 'credit_note',
+      requestId: 'credit-note-request-17',
+      payload,
+    })
+    expect(response.status()).toBe(200)
+    expect(response.body()).toEqual(payload)
+  })
+
+  it('redacts protected content from request-specific writeback error details', async () => {
+    const response = await invoke({
+      kind: 'credit_note',
+      requestId: 'credit-note-request-18',
+      payload: {
+        requestId: 'credit-note-request-18',
+        zohoCreditNoteId: 'zoho-credit-note-18',
+        fiscalizationStatus: 'RECONCILIATION_REQUIRED',
+        status: 'failed',
+        creditNoteId: 'zoho-credit-note-18',
+        fieldsWritten: 0,
+        updatedFields: [],
+        errorCategory: 'provider_unavailable',
+        errorDetails: 'Authorization: Bearer synthetic-secret-value',
+        retryCount: 1,
+        fieldsRemaining: 6,
+        manualInterventionRequired: false,
+        lastAttemptAt: null,
+        nextRetryAt: null,
+      },
+    })
+    expect(response.status()).toBe(200)
+    expect(response.body()).toMatchObject({ errorDetails: '[redacted]' })
+    expect(JSON.stringify(response.body())).not.toContain('synthetic-secret-value')
+  })
+
   it.each([
     ['invoice', 'invoices', 'admin', 'administrator', userIds['admin@example.test']],
     ['invoice', 'invoices', 'operator', 'operations', userIds['ops@example.test']],
@@ -142,7 +254,26 @@ describe('request-scoped writeback gateway', () => {
   ] as const)(
     'uses the dedicated credential and trusted identity for %s %s as %s',
     async (kind, collection, role, upstreamRole, userId) => {
-      const response = await invoke({ kind, role })
+      const payload =
+        kind === 'invoice'
+          ? result()
+          : {
+              requestId: 'invoice-request-17',
+              zohoCreditNoteId: 'zoho-credit-note-17',
+              fiscalizationStatus: 'RECONCILIATION_REQUIRED',
+              status: 'pending',
+              creditNoteId: 'zoho-credit-note-17',
+              fieldsWritten: 0,
+              updatedFields: [],
+              errorCategory: null,
+              errorDetails: null,
+              retryCount: null,
+              fieldsRemaining: 6,
+              manualInterventionRequired: false,
+              lastAttemptAt: null,
+              nextRetryAt: null,
+            }
+      const response = await invoke({ kind, role, payload })
       expect(response.status()).toBe(200)
       expect(response.body()).toMatchObject({ requestId: 'invoice-request-17' })
       expect(response.fetch).toHaveBeenCalledWith(

@@ -344,18 +344,195 @@ describe('read-only gateway contract boundary', () => {
     expect(missing.fetch).toHaveBeenCalledOnce()
   })
 
-  it.each(['reconciliation', 'operations'])(
-    'keeps %s locally blocked until its own response schema is verified',
-    async (resource) => {
-      expect(dashboardReadRoutes[resource]?.path).toBe('/' + resource)
-      const result = await invoke('/api/dashboard/' + resource)
-      expect(result.status).toBe(503)
-      expect(result.body).toMatchObject({
-        error: { code: 'CONTRACT_SCHEMA_UNAVAILABLE' },
-      })
-      expect(result.fetch).not.toHaveBeenCalled()
-    },
-  )
+  it('keeps reconciliation locally blocked until its response schema is verified', async () => {
+    expect(dashboardReadRoutes.reconciliation?.path).toBe('/reconciliation')
+    const result = await invoke('/api/dashboard/reconciliation')
+    expect(result.status).toBe(503)
+    expect(result.body).toMatchObject({
+      error: { code: 'CONTRACT_SCHEMA_UNAVAILABLE' },
+    })
+    expect(result.fetch).not.toHaveBeenCalled()
+  })
+
+  it('forwards and validates production-shaped pending operations', async () => {
+    const items = [
+      {
+        operationId: 'operation-1001',
+        documentType: 'invoice',
+        documentId: '1462401000021687350',
+        requestId: 'invoice-request-1001',
+        operationType: 'fiscalization',
+        status: 'Pending',
+        createdAt: '2026-10-31T00:01:31.309Z',
+        updatedAt: '2026-10-31T00:01:31.309Z',
+        nextRetryAt: null,
+        attemptCount: 0,
+        retryableCandidate: true,
+      },
+      {
+        operationId: 'operation-1002',
+        documentType: 'credit_note',
+        documentId: '1462401000024295095',
+        requestId: 'credit-note-request-1002',
+        operationType: 'fiscalization',
+        status: 'MANUAL_REVIEW_REQUIRED',
+        createdAt: '2026-11-05T06:49:13.600Z',
+        updatedAt: '2026-11-06T07:41:28.968Z',
+        nextRetryAt: null,
+        attemptCount: 2,
+        retryableCandidate: false,
+      },
+    ]
+    const payload = { page: 1, pageSize: 25, total: 45, items }
+    const result = await invoke('/api/dashboard/operations?page=1&pageSize=25', payload)
+    expect(result.status).toBe(200)
+    expect(result.body).toEqual(payload)
+    expect(result.fetch).toHaveBeenCalledOnce()
+    expect(result.fetch.mock.calls[0]![0].toString()).toBe(
+      'https://gateway.example.test/api/dashboard/operations?page=1&pageSize=25',
+    )
+    expect(result.fetch.mock.calls[0]![1].method).toBe('GET')
+  })
+
+  it.each([
+    'Pending',
+    'MANUAL_REVIEW_REQUIRED',
+    'WRITEBACK_PENDING',
+    'Failed',
+    'RECONCILIATION_REQUIRED',
+    'OutcomeUnknown',
+  ])('accepts the observed pending-operation status %s', async (status) => {
+    const item = {
+      operationId: 'operation-status-fixture',
+      documentType: 'invoice',
+      documentId: 'invoice-document-1',
+      requestId: 'invoice-request-1',
+      operationType: 'fiscalization',
+      status,
+      createdAt: '2026-11-05T06:49:13.600Z',
+      updatedAt: '2026-11-06T07:41:28.968Z',
+      nextRetryAt: null,
+      attemptCount: 0,
+      retryableCandidate: false,
+    }
+    const result = await invoke('/api/dashboard/operations?page=1&pageSize=25', {
+      page: 1,
+      pageSize: 25,
+      total: 1,
+      items: [item],
+    })
+    expect(result.status).toBe(200)
+    expect(result.body).toMatchObject({ items: [item] })
+  })
+
+  it('accepts an empty and paginated operations envelope', async () => {
+    const payload = { page: 2, pageSize: 25, total: 45, items: [] }
+    const result = await invoke('/api/dashboard/operations?page=2&pageSize=25', payload)
+    expect(result.status).toBe(200)
+    expect(result.body).toEqual(payload)
+  })
+
+  it('projects production numeric writeback counters without fabricating field names', async () => {
+    const payload = {
+      page: 1,
+      pageSize: 25,
+      total: 1915,
+      items: [
+        {
+          writebackId: 'writeback-invoice-1',
+          documentType: 'invoice',
+          documentId: '1462401000021687350',
+          requestId: 'invoice-request-1',
+          status: 'succeeded',
+          errorCategory: null,
+          errorDetails: null,
+          retryCount: 0,
+          fieldsWritten: 6,
+          fieldsRemaining: 0,
+          manualInterventionRequired: false,
+          providerExchangeCount: null,
+          nextRetryAt: null,
+          createdAt: '2026-12-22T09:46:35.089Z',
+          updatedAt: '2026-12-22T09:46:36.915Z',
+          completedAt: '2026-12-22T09:46:36.915Z',
+        },
+        {
+          writebackId: 'writeback-credit-note-2',
+          documentType: 'credit_note',
+          documentId: '1462401000024295095',
+          requestId: 'credit-note-request-2',
+          status: 'succeeded',
+          errorCategory: null,
+          errorDetails: null,
+          retryCount: null,
+          fieldsWritten: 6,
+          fieldsRemaining: 0,
+          manualInterventionRequired: false,
+          providerExchangeCount: 1,
+          nextRetryAt: null,
+          createdAt: '2026-12-22T08:45:07.274Z',
+          updatedAt: '2026-12-22T08:45:08.225Z',
+          completedAt: '2026-12-22T08:45:08.225Z',
+        },
+      ],
+    }
+
+    const result = await invoke('/api/dashboard/writebacks?page=1&pageSize=25', payload)
+    expect(result.status).toBe(200)
+    expect(result.fetch).toHaveBeenCalledOnce()
+    expect(result.fetch.mock.calls[0]![0].toString()).toBe(
+      'https://gateway.example.test/api/dashboard/writebacks?page=1&pageSize=25',
+    )
+    expect(result.body).toMatchObject({
+      page: 1,
+      pageSize: 25,
+      total: 1915,
+      items: [
+        {
+          retryCount: 0,
+          providerExchangeCount: null,
+          fieldsWrittenCount: 6,
+          fieldsRemainingCount: 0,
+          fieldsWritten: null,
+          fieldsRemaining: null,
+        },
+        {
+          retryCount: null,
+          providerExchangeCount: 1,
+          fieldsWrittenCount: 6,
+          fieldsRemainingCount: 0,
+          fieldsWritten: null,
+          fieldsRemaining: null,
+        },
+      ],
+    })
+  })
+
+  it('rejects malformed operation records and pagination', async () => {
+    const invalidItem = {
+      operationId: 'operation-1',
+      documentType: 'delivery_note',
+      documentId: 'document-1',
+      requestId: 'request-1',
+      operationType: 'fiscalization',
+      status: 'Pending',
+      createdAt: 'not-a-timestamp',
+      updatedAt: '2026-11-06T07:41:28.968Z',
+      nextRetryAt: null,
+      attemptCount: -1,
+      retryableCandidate: true,
+    }
+    const result = await invoke('/api/dashboard/operations?page=1&pageSize=25', {
+      page: 1,
+      pageSize: 25,
+      total: 1,
+      items: [invalidItem],
+    })
+    expect(result.status).toBe(502)
+    expect(result.body).toMatchObject({
+      error: { code: 'UPSTREAM_CONTRACT_ERROR' },
+    })
+  })
 
   it('forwards paginated events and validates nullable identities and metadata', async () => {
     const event = {

@@ -23,7 +23,12 @@ import {
 } from './request-detail-evidence-projection.js'
 import { cancelReceiptSchema, receiptStateSchema } from '../../src/features/api/device-contracts.js'
 import { manualReconciliationSchema } from '../../src/features/api/manual-reconciliation-contract.js'
-import { writebackRecoverySchema } from '../../src/features/api/writeback-recovery-contracts.js'
+import {
+  creditNoteWritebackReadSchema,
+  invoiceWritebackReadSchema,
+  writebackRecoverySchema,
+} from '../../src/features/api/writeback-recovery-contracts.js'
+import { projectWritebackOperationsPage } from '../../src/features/api/operation-contracts.js'
 import type { OperationalIncidentsWirePage } from '../../src/features/api/notification-contracts.js'
 import { projectOperationalIncidentsPage } from './operational-incidents-projection.js'
 import {
@@ -659,6 +664,16 @@ export async function handleDashboardRequest(
           'The middleware document page did not match the safe browser contract.',
         )
       browserResponse = safe.data
+    } else if (resource === 'writebacks' && definition.browserResponse) {
+      const projected = projectWritebackOperationsPage(parsed.data)
+      const safe = definition.browserResponse.safeParse(projected)
+      if (!safe.success)
+        return reply(
+          502,
+          'UPSTREAM_CONTRACT_ERROR',
+          'The middleware writeback page did not match the safe browser contract.',
+        )
+      browserResponse = safe.data
     }
     if (resource === 'logs') {
       const { items, nextCursor } = parsed.data as DashboardLogsPage
@@ -973,7 +988,13 @@ export async function handleDashboardWritebackRequest(
     return reply(400, 'INVALID_REQUEST', 'The writeback request URL is invalid.')
   }
   const requestIdFromPath = requestUrl.pathname.slice(routeBase.length)
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(requestIdFromPath))
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(requestIdFromPath))
+    return reply(400, 'INVALID_REQUEST', 'The fiscalization request ID is invalid.')
+  const dynamicRequestId = req.query?.requestId
+  if (
+    dynamicRequestId !== undefined &&
+    (typeof dynamicRequestId !== 'string' || dynamicRequestId !== requestIdFromPath)
+  )
     return reply(400, 'INVALID_REQUEST', 'The fiscalization request ID is invalid.')
 
   const method = req.method
@@ -1123,7 +1144,13 @@ export async function handleDashboardWritebackRequest(
       return res.status(200).json(parsed.data)
     }
     if (upstream.ok) {
-      const parsed = writebackRecoverySchema.safeParse(payload)
+      const readSchema =
+        method === 'GET'
+          ? documentType === 'invoice'
+            ? invoiceWritebackReadSchema
+            : creditNoteWritebackReadSchema
+          : writebackRecoverySchema
+      const parsed = readSchema.safeParse(payload)
       if (!parsed.success || parsed.data.requestId !== requestIdFromPath)
         return reply(
           502,
@@ -1131,7 +1158,7 @@ export async function handleDashboardWritebackRequest(
           'The writeback gateway response did not match the request contract.',
         )
       if (!upstream.headers.get('x-request-id') && !upstream.headers.get('x-correlation-id'))
-        retainRequestId(parsed.data.correlationId)
+        retainRequestId('correlationId' in parsed.data ? parsed.data.correlationId : undefined)
       if (containsProtectedData(parsed.data))
         return reply(
           502,

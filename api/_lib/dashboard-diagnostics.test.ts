@@ -451,7 +451,7 @@ describe('Phase 2B at the Dashboard BFF', () => {
       attemptNumber: request.attempts[0]?.attemptNumber,
       status: request.attempts[0]?.status,
       failureDiagnostic: null,
-      errorCategory: null,
+      errorCategory: 'device_rejection_40',
       errorDetails: null,
     })
   })

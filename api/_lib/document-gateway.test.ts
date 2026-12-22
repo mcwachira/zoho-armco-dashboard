@@ -2,7 +2,12 @@ import { createHmac } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiRequest, ApiResponse } from './dashboard-gateway'
 import type { DashboardRole } from './auth'
-import type { DocumentDetail, DocumentPage } from '../../src/features/api/document-contracts'
+import {
+  documentDetailSchema,
+  documentPageSchema,
+  type DocumentDetail,
+  type DocumentPage,
+} from '../../src/features/api/document-contracts'
 import {
   zohoInvoiceDetailSample,
   zohoCreditNoteDetailSample,
@@ -482,6 +487,270 @@ describe('document BFF transport', () => {
 })
 
 describe('authenticated document projection of user-supplied Zoho response samples', () => {
+  const enrichedFiscalization = {
+    requestId: 'request-enriched-42',
+    status: 'Succeeded',
+    transmissionStatus: 'TRANSMISSION_CONFIRMED',
+    attemptCount: 1,
+    writebackStatus: 'SUCCEEDED',
+    receiptNumber: '1234567890123456789',
+    qrCode: 'https://itax.kra.go.ke/?invoiceNo=1234567890123456789',
+    fiscalizedAt: '2026-12-21T08:30:00.000Z',
+  }
+
+  it.each([
+    { resource: 'documents/invoices', kind: 'invoice', status: 'Succeeded' },
+    { resource: 'documents/credit-notes', kind: 'credit_note', status: 'COMPLETED' },
+  ])(
+    'projects the enriched fiscalization join safely from the $kind list',
+    async ({ resource, kind, status }) => {
+      const source =
+        kind === 'invoice' ? zohoInvoiceDetailSample.invoice : zohoCreditNoteDetailSample.creditnote
+      const fiscalizationRequest = {
+        ...enrichedFiscalization,
+        status,
+        ...(kind === 'credit_note'
+          ? { reconciliationStatus: 'CONFIRMED', writebackStatus: 'SUCCEEDED' }
+          : {}),
+      }
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          Response.json({
+            page: 1,
+            pageSize: 25,
+            total: 1,
+            hasMore: false,
+            items: [{ ...source, fiscalizationRequest }],
+          }),
+        ),
+      )
+
+      const response = await invoke(resource, 'page=1&pageSize=25')
+      expect(response.status()).toBe(200)
+      const body = response.body() as DocumentPage
+      const browserPage = documentPageSchema.parse(body)
+      expect(browserPage.items[0]?.fiscalizationRequest).toMatchObject({
+        status,
+        kraTransmissionStatus: 'TRANSMISSION_CONFIRMED',
+        writebackStatus: 'succeeded',
+        attemptCount: 1,
+        cuReceiptNumber: '1234567890123456789',
+        kraQrUrl: 'https://itax.kra.go.ke/?invoiceNo=1234567890123456789',
+        fiscalizedAt: '2026-12-21T08:30:00.000Z',
+        ...(kind === 'credit_note' ? { reconciliationStatus: 'CONFIRMED' } : {}),
+      })
+      expect(JSON.stringify(body)).not.toContain('transmissionStatus')
+      expect(JSON.stringify(body)).not.toContain('receiptNumber')
+      expect(JSON.stringify(body)).not.toContain('qrCode')
+    },
+  )
+
+  it.each([
+    { resource: 'documents/invoice', kind: 'invoice', status: 'Succeeded' },
+    { resource: 'documents/credit-note', kind: 'credit_note', status: 'COMPLETED' },
+  ])(
+    'projects the enriched fiscalization join safely from the $kind detail',
+    async ({ resource, kind, status }) => {
+      const source =
+        kind === 'invoice' ? zohoInvoiceDetailSample.invoice : zohoCreditNoteDetailSample.creditnote
+      const id =
+        kind === 'invoice'
+          ? String(zohoInvoiceDetailSample.invoice.invoice_id)
+          : zohoCreditNoteDetailSample.creditnote.creditnote_id
+      const fiscalizationRequest = {
+        ...enrichedFiscalization,
+        status,
+        ...(kind === 'credit_note'
+          ? { reconciliationStatus: 'PENDING', writebackStatus: 'NOT_STARTED' }
+          : {}),
+      }
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue(
+          Response.json({
+            documentType: kind,
+            zohoDocumentId: id,
+            document: source,
+            fiscalizationRequest,
+          }),
+        ),
+      )
+
+      const response = await invoke(resource, `id=${id}`)
+      expect(response.status()).toBe(200)
+      const body = response.body() as DocumentDetail
+      const browserDetail = documentDetailSchema.parse(body)
+      expect(browserDetail.fiscalizationRequest).toMatchObject({
+        status,
+        writebackStatus: kind === 'credit_note' ? 'not_attempted' : 'succeeded',
+        cuReceiptNumber: '1234567890123456789',
+        kraQrUrl: 'https://itax.kra.go.ke/?invoiceNo=1234567890123456789',
+        ...(kind === 'credit_note' ? { reconciliationStatus: 'PENDING' } : {}),
+      })
+    },
+  )
+
+  it('preserves all recorded credit-note attempt outcomes and safe diagnostic evidence', async () => {
+    const id = zohoCreditNoteDetailSample.creditnote.creditnote_id
+    const stages = [
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+      'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+    ]
+    const attemptTimes = [
+      ['2026-12-21T12:04:53.982Z', '2026-12-21T12:04:55.467Z'],
+      ['2026-12-21T12:05:14.132Z', '2026-12-21T12:05:14.185Z'],
+      ['2026-12-21T12:06:07.683Z', '2026-12-21T12:06:07.736Z'],
+      ['2026-12-21T12:07:47.539Z', '2026-12-21T12:07:47.585Z'],
+      ['2026-12-21T12:47:52.477Z', '2026-12-21T12:47:53.976Z'],
+      ['2026-12-21T12:48:09.677Z', '2026-12-21T12:48:09.730Z'],
+      ['2026-12-21T12:50:34.768Z', '2026-12-21T12:50:36.285Z'],
+      ['2026-12-21T12:50:52.868Z', '2026-12-21T12:50:52.918Z'],
+      ['2026-12-21T12:52:04.640Z', '2026-12-21T12:52:04.696Z'],
+      ['2026-12-21T12:53:02.434Z', '2026-12-21T12:53:02.488Z'],
+      ['2026-12-21T12:58:59.598Z', '2026-12-21T12:59:01.107Z'],
+      ['2026-12-21T13:07:02.166Z', '2026-12-21T13:07:03.670Z'],
+      ['2026-12-21T13:10:39.715Z', '2026-12-21T13:10:41.243Z'],
+    ]
+    const attempts = stages.map((stage, index) => ({
+      attemptNumber: index + 1,
+      stage,
+      status: 'failed',
+      startedAt: attemptTimes[index]![0],
+      completedAt: attemptTimes[index]![1],
+      errorCategory: 'device_rejection_40',
+      errorDetails: 'ZFPLabServer command failed with result code 40.',
+    }))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json({
+          documentType: 'credit_note',
+          zohoDocumentId: id,
+          document: zohoCreditNoteDetailSample.creditnote,
+          fiscalizationRequest: {
+            requestId: 'credit-note-uncertain-fixture',
+            status: 'RECONCILIATION_REQUIRED',
+            reconciliationStatus: 'PENDING',
+            writebackStatus: 'NOT_STARTED',
+            errorCategory: 'device_rejection_40',
+            errorDetails: 'ZFPLabServer command failed with result code 40.',
+            capabilityBlockers: [],
+            manualReview: null,
+            originalInvoice: {
+              zohoInvoiceId: 'synthetic-invoice-id',
+              invoiceNumber: 'N-SYNTHETIC',
+              cuReceiptNumber: '0110162170000105405',
+            },
+            receiptNumber: null,
+            qrCode: null,
+            fiscalizedAt: null,
+            attemptCount: 13,
+            attempts,
+          },
+        }),
+      ),
+    )
+
+    const response = await invoke('documents/credit-note', `id=${id}`)
+    expect(response.status()).toBe(200)
+    const detail = documentDetailSchema.parse(response.body())
+    expect(detail.fiscalizationRequest).toMatchObject({
+      status: 'RECONCILIATION_REQUIRED',
+      reconciliationStatus: 'PENDING',
+      writebackStatus: 'not_attempted',
+      attemptCount: 13,
+      attempts: expect.arrayContaining([
+        expect.objectContaining({
+          attemptNumber: 13,
+          status: 'failed',
+          stage: 'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+          errorCategory: 'device_rejection_40',
+          errorDetails: 'ZFPLabServer command failed with result code 40.',
+        }),
+      ]),
+      originalInvoice: {
+        zohoInvoiceId: 'synthetic-invoice-id',
+        invoiceNumber: 'N-SYNTHETIC',
+        cuReceiptNumber: '0110162170000105405',
+      },
+    })
+    expect(detail.fiscalizationRequest?.attempts).toHaveLength(13)
+    expect(
+      detail.fiscalizationRequest?.attempts?.filter(
+        (attempt) => attempt.stage === 'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+      ),
+    ).toHaveLength(6)
+    expect(
+      detail.fiscalizationRequest?.attempts?.filter(
+        (attempt) => attempt.stage === 'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      ),
+    ).toHaveLength(7)
+    expect(detail.fiscalizationRequest?.attempts?.[12]?.completedAt).toBe(
+      '2026-12-21T13:10:41.243Z',
+    )
+    expect(detail.fiscalizationRequest?.cuReceiptNumber).toBeUndefined()
+    expect(detail.fiscalizationRequest?.kraQrUrl).toBeUndefined()
+  })
+
+  it('continues rejecting malformed known enriched properties', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json({
+          page: 1,
+          pageSize: 25,
+          total: 1,
+          hasMore: false,
+          items: [
+            {
+              ...zohoInvoiceDetailSample.invoice,
+              fiscalizationRequest: { ...enrichedFiscalization, attemptCount: 'one' },
+            },
+          ],
+        }),
+      ),
+    )
+    const response = await invoke('documents/invoices', 'page=1&pageSize=25')
+    expect(response.status()).toBe(502)
+    expect(response.body()).toMatchObject({ error: { code: 'UPSTREAM_CONTRACT_ERROR' } })
+  })
+
+  it('does not expose unsafe URLs from the enriched receipt projection', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        Response.json({
+          documentType: 'invoice',
+          zohoDocumentId: String(zohoInvoiceDetailSample.invoice.invoice_id),
+          document: zohoInvoiceDetailSample.invoice,
+          fiscalizationRequest: {
+            ...enrichedFiscalization,
+            qrCode: 'https://user:synthetic-password@itax.kra.go.ke/?invoiceNo=1234567890123456789',
+          },
+        }),
+      ),
+    )
+    const response = await invoke(
+      'documents/invoice',
+      `id=${zohoInvoiceDetailSample.invoice.invoice_id}`,
+    )
+    expect(response.status()).toBe(200)
+    expect(JSON.stringify(response.body())).not.toContain('synthetic-password')
+    expect((response.body() as DocumentDetail).fiscalizationRequest?.kraQrUrl).toBeUndefined()
+  })
+
   it.each([
     { resource: 'documents/invoices', kind: 'invoice', isList: true },
     { resource: 'documents/invoice', kind: 'invoice', isList: false },

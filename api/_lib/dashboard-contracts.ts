@@ -34,6 +34,8 @@ import {
 } from '../../src/features/api/schemas.js'
 import {
   dashboardEventsPageSchema,
+  pendingOperationsPageSchema,
+  writebackOperationsUpstreamPageSchema,
   writebackOperationsPageSchema,
 } from '../../src/features/api/operation-contracts.js'
 import {
@@ -207,7 +209,8 @@ export const dashboardReadRoutes: Record<string, DashboardReadRoute> = {
       })
       .strict()
       .superRefine(orderedDates),
-    response: writebackOperationsPageSchema,
+    response: writebackOperationsUpstreamPageSchema,
+    browserResponse: writebackOperationsPageSchema,
   },
   'manual-review': {
     path: '/manual-review',
@@ -252,6 +255,7 @@ export const dashboardReadRoutes: Record<string, DashboardReadRoute> = {
   operations: {
     path: '/operations',
     query: z.object({ ...page, ...documentType }).strict(),
+    response: pendingOperationsPageSchema,
   },
   'documents/invoices': {
     path: '/documents/invoices',
