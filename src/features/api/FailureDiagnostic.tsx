@@ -48,46 +48,80 @@ function Fact({ label, value }: { label: string; value?: string | number }) {
 export function FailureDiagnostic({
   diagnostic,
   attemptNumber,
+  errorCode,
+  recordedMessage,
 }: {
   diagnostic?: SafeFiscalizationFailureDiagnostic | null
   attemptNumber?: number
+  errorCode?: string | null
+  recordedMessage?: string | null
 }) {
-  if (diagnostic === undefined) return null
+  const isPreExecutionBlocked = errorCode?.trim().toLowerCase() === 'pre_execution_blocked'
+  if (diagnostic === undefined && !isPreExecutionBlocked) return null
   const title =
     attemptNumber === undefined ? 'Request diagnostic' : `Attempt ${attemptNumber} diagnostic`
-  if (diagnostic === null) return <p className="api-muted">{title} unavailable.</p>
-  const evidence = (Object.keys(evidenceLabels) as Array<keyof typeof evidenceLabels>).filter(
-    (key) => diagnostic.evidence[key] !== undefined,
-  )
+  if (diagnostic === null && !isPreExecutionBlocked)
+    return <p className="api-muted">{title} unavailable.</p>
+  const evidence = diagnostic
+    ? (Object.keys(evidenceLabels) as Array<keyof typeof evidenceLabels>).filter(
+        (key) => diagnostic.evidence[key] !== undefined,
+      )
+    : []
 
   return (
     <section className="failure-diagnostic" aria-label={title}>
       <h4>{title}</h4>
-      <p>{diagnostic.summary}</p>
-      {diagnostic.observedFailure && (
+      {isPreExecutionBlocked && (
+        <div role="status">
+          <p>
+            <strong>Fiscalization was blocked before device execution.</strong>
+          </p>
+          <p>No physical attempt is recorded for this request.</p>
+          <p>Receipt issuance is not confirmed by this diagnostic.</p>
+          {!diagnostic && recordedMessage && (
+            <p>
+              <strong>Recorded pre-execution blocker details:</strong> {recordedMessage}
+            </p>
+          )}
+          {!diagnostic && !recordedMessage && (
+            <p>The detailed pre-execution blocker reason is unavailable here.</p>
+          )}
+        </div>
+      )}
+      {diagnostic && <p>{diagnostic.summary}</p>}
+      {diagnostic?.observedFailure && (
         <p>
           <strong>Recorded failure:</strong> {diagnostic.observedFailure}
         </p>
       )}
-      <p>{diagnostic.explanation}</p>
-      {diagnostic.fiscalOutcome === 'confirmed' && diagnostic.writebackState === 'failed' && (
+      {diagnostic && <p>{diagnostic.explanation}</p>}
+      {diagnostic?.fiscalOutcome === 'confirmed' && diagnostic.writebackState === 'failed' && (
         <p>
           Fiscal receipt evidence is confirmed and Zoho writeback failed. Use the existing writeback
           recovery procedure; do not repeat physical fiscalization.
         </p>
       )}
       <dl>
-        <Fact label="Category" value={categoryLabels[diagnostic.category]} />
-        <Fact label="Evidence confidence" value={diagnostic.evidenceConfidence} />
-        <Fact label="Underlying cause confidence" value={diagnostic.causeConfidence} />
-        <Fact label="Fiscal receipt outcome" value={outcomeLabels[diagnostic.fiscalOutcome]} />
-        <Fact label="Reconciliation state" value={diagnostic.reconciliationState} />
-        <Fact label="Writeback state" value={diagnostic.writebackState} />
+        {diagnostic && <Fact label="Category" value={categoryLabels[diagnostic.category]} />}
+        {diagnostic && <Fact label="Evidence confidence" value={diagnostic.evidenceConfidence} />}
+        {diagnostic && (
+          <Fact label="Underlying cause confidence" value={diagnostic.causeConfidence} />
+        )}
+        {diagnostic && (
+          <Fact label="Fiscal receipt outcome" value={outcomeLabels[diagnostic.fiscalOutcome]} />
+        )}
+        {diagnostic && <Fact label="Reconciliation state" value={diagnostic.reconciliationState} />}
+        {diagnostic && <Fact label="Writeback state" value={diagnostic.writebackState} />}
+        {isPreExecutionBlocked && (
+          <Fact label="Recorded error code" value="PRE_EXECUTION_BLOCKED" />
+        )}
       </dl>
-      <p className="api-note">
-        <strong>Recommended action:</strong> {diagnostic.guidance}
-      </p>
-      {evidence.length > 0 && (
+      {diagnostic && (
+        <p className="api-note">
+          <strong>Recommended action:</strong> {diagnostic.guidance}
+        </p>
+      )}
+      {diagnostic && evidence.length > 0 && (
         <details>
           <summary>Technical evidence</summary>
           <dl>

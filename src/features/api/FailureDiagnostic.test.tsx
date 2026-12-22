@@ -101,4 +101,51 @@ describe('safe Middleware failure diagnostics', () => {
     const { container } = render(<FailureDiagnostic diagnostic={diagnostic} />)
     expect(container).toBeEmptyDOMElement()
   })
+
+  it('explains a pre-execution block from the stable code without inventing blocker evidence', () => {
+    const { container } = render(
+      <FailureDiagnostic diagnostic={undefined} errorCode="pre_execution_blocked" />,
+    )
+    expect(screen.getByRole('region', { name: 'Request diagnostic' })).toBeVisible()
+    expect(screen.getByText('Fiscalization was blocked before device execution.')).toBeVisible()
+    expect(screen.getByText('No physical attempt is recorded for this request.')).toBeVisible()
+    expect(screen.getByText('Receipt issuance is not confirmed by this diagnostic.')).toBeVisible()
+    expect(
+      screen.getByText('The detailed pre-execution blocker reason is unavailable here.'),
+    ).toBeVisible()
+    expect(screen.getByText('Recorded error code').nextElementSibling).toHaveTextContent(
+      'PRE_EXECUTION_BLOCKED',
+    )
+    expect(container).not.toHaveTextContent(
+      /execution_plan_unavailable|device_transport_unverified/i,
+    )
+  })
+
+  it('does not render arbitrary error codes as pre-execution diagnostics', () => {
+    const { container } = render(
+      <FailureDiagnostic diagnostic={undefined} errorCode="OPAQUE-SECRET-CODE" />,
+    )
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('shows only the BFF-approved message for a pre-execution blocker', () => {
+    render(
+      <FailureDiagnostic
+        diagnostic={undefined}
+        errorCode="pre_execution_blocked"
+        recordedMessage="Synthetic bounded Middleware plan diagnostic text."
+      />,
+    )
+    expect(
+      screen.getByText(
+        (_text, element) =>
+          element?.tagName === 'P' &&
+          element.textContent?.includes('Synthetic bounded Middleware plan diagnostic text.') ===
+            true,
+      ),
+    ).toBeVisible()
+    expect(
+      screen.queryByText('The detailed pre-execution blocker reason is unavailable here.'),
+    ).not.toBeInTheDocument()
+  })
 })
