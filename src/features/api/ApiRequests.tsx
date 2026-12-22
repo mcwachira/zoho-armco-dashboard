@@ -106,7 +106,6 @@ export function ApiRequests() {
     <>
       <div className="page-heading request-heading">
         <div>
-          <span className="eyebrow">OPERATIONS</span>
           <h1>Fiscalization requests</h1>
           <p>
             Persisted invoice and credit-note execution history, confirmation evidence and
@@ -136,7 +135,7 @@ export function ApiRequests() {
           illustrative local records.
         </p>
       )}
-      <section className="panel document-controls" aria-label="Request filters">
+      <section className="panel document-controls request-controls" aria-label="Request filters">
         <form
           className="document-filter-form"
           onSubmit={(event) => {
@@ -153,9 +152,11 @@ export function ApiRequests() {
               onChange={(event) => setDraftSearch(event.target.value)}
             />
           </label>
-          <button className="button secondary">Search</button>
+          <button className="button primary" type="submit">
+            Search
+          </button>
         </form>
-        <div className="document-filter-grid">
+        <div className="document-filter-grid request-filters">
           <label>
             Document type
             <select
@@ -266,18 +267,18 @@ export function ApiRequests() {
               ))}
             </select>
           </label>
+          <button
+            className="button secondary"
+            onClick={() => setParams(id ? { kind, id } : { kind })}
+          >
+            Clear filters
+          </button>
         </div>
         <p className="api-note">
           Filters apply to the full persisted history through middleware. Credit-note reconciliation
           and writeback states retain their middleware values. History order is supplied by
           middleware.
         </p>
-        <button
-          className="button secondary"
-          onClick={() => setParams(id ? { kind, id } : { kind })}
-        >
-          Clear filters
-        </button>
       </section>
       <form
         className="panel document-lookup"
@@ -305,7 +306,7 @@ export function ApiRequests() {
         </p>
       )}
       {validFilters && query.isLoading && (
-        <p role="status">Loading persisted middleware requests...</p>
+        <p role="status">Loading persisted middleware requests…</p>
       )}
       {query.isError && (
         <p role="alert">
@@ -318,7 +319,26 @@ export function ApiRequests() {
       )}
       {query.data && !query.isError && (
         <>
-          <div className="table-scroll">
+          <div
+            className="table-scroll request-register"
+            tabIndex={0}
+            role="region"
+            aria-label="Request history"
+            onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return
+              const region = event.currentTarget
+              const maxScroll = region.scrollWidth - region.clientWidth
+              if (maxScroll <= 0) return
+              const step = Math.max(80, Math.round(region.clientWidth * 0.8))
+              if (event.key === 'ArrowRight' && region.scrollLeft < maxScroll) {
+                region.scrollLeft = Math.min(maxScroll, region.scrollLeft + step)
+                event.preventDefault()
+              } else if (event.key === 'ArrowLeft' && region.scrollLeft > 0) {
+                region.scrollLeft = Math.max(0, region.scrollLeft - step)
+                event.preventDefault()
+              }
+            }}
+          >
             <table className="data-table api-data-table">
               <caption>
                 {kind === 'invoice' ? 'Invoice' : 'Credit-note'} fiscalization requests
@@ -353,9 +373,11 @@ export function ApiRequests() {
                     <td>
                       <button
                         className="button secondary request-history-id"
+                        aria-label={row.requestId}
+                        title={row.requestId}
                         onClick={() => update({ id: row.requestId }, false)}
                       >
-                        {row.requestId}
+                        <span className="request-history-label">{row.requestId}</span>
                       </button>
                     </td>
                     <td>
@@ -423,7 +445,7 @@ export function ApiRequests() {
                     </td>
                     <td>
                       {row.lastError
-                        ? `${row.lastError.code}: ${row.lastError.message}`
+                        ? 'Recorded error · detail omitted from this response.'
                         : 'None returned'}
                     </td>
                   </tr>

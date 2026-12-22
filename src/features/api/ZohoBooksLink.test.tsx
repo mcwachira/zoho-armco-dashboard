@@ -9,7 +9,7 @@ afterEach(cleanup)
 it.each([
   ['invoice', 'invoices'],
   ['credit_note', 'creditnotes'],
-] as const)('opens the original %s in the Amarco organization in a new tab', (kind, module) => {
+] as const)('opens the original %s in the Armco organization in a new tab', (kind, module) => {
   const zohoDocumentId = '903000000000072369'
   render(<ZohoBooksLink kind={kind} zohoDocumentId={zohoDocumentId} />)
 

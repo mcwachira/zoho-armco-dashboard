@@ -1,18 +1,19 @@
+/* Hallmark · ZohoArmco · brand · app · full redesign · fiscal request ledger */
 .document-scope-note p {
   margin: 0;
 }
 .document-controls {
-  padding: 16px;
-  margin-bottom: 16px;
+  padding: var(--space-md);
+  margin-bottom: var(--space-md);
 }
 .document-filter-form,
 .document-lookup {
   display: flex;
   align-items: end;
-  gap: 12px;
+  gap: var(--space-sm);
 }
 .document-filter-form {
-  margin-bottom: 14px;
+  margin-bottom: var(--space-md);
 }
 .document-search {
   flex: 1;
@@ -20,13 +21,13 @@
 .document-filter-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 14px;
+  gap: var(--space-md);
 }
 .document-controls label,
 .document-lookup label {
   display: grid;
-  gap: 6px;
-  color: light-dark(var(--muted), #a9bac4);
+  gap: var(--space-xs);
+  color: var(--muted);
   font-size: 12px;
 }
 .document-controls input,
@@ -34,15 +35,15 @@
 .document-lookup input {
   width: 100%;
   min-height: 36px;
-  padding: 7px 9px;
-  color: light-dark(var(--text), #dce2e7);
-  background: light-dark(var(--surface), #121a20);
-  border: 1px solid light-dark(var(--border), #34414c);
+  padding: var(--space-xs) var(--space-xs);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 5px;
-  color-scheme: dark;
+  color-scheme: inherit;
 }
 .document-controls .api-note {
-  margin: 14px 0 0;
+  margin: var(--space-md) 0 0;
   font-size: 11px;
 }
 .document-advanced summary {
@@ -52,7 +53,7 @@
   width: fit-content;
 }
 .document-advanced[open] summary {
-  margin-bottom: 16px;
+  margin-bottom: var(--space-md);
 }
 .document-results {
   overflow: hidden;
@@ -63,8 +64,8 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
-  padding: 14px 18px;
+  gap: var(--space-sm);
+  padding: var(--space-md) 20px;
   font-size: 12px;
   color: var(--muted);
 }
@@ -83,20 +84,20 @@
 }
 .document-table th,
 .document-table td {
-  padding: 15px 18px;
+  padding: var(--space-md) 20px;
   text-align: left;
   border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
 .document-table th {
-  color: light-dark(var(--muted), #a9bac4);
+  color: var(--muted);
   background: var(--surface-2);
   font-size: 11px;
   font-weight: 550;
   white-space: nowrap;
 }
 .document-table td {
-  color: light-dark(var(--text), #c4cdd5);
+  color: var(--text);
   min-width: 115px;
 }
 .document-table tbody tr:hover {
@@ -108,7 +109,7 @@
   white-space: nowrap;
 }
 .document-number {
-  color: light-dark(var(--green), #88cda9);
+  color: var(--green);
   overflow-wrap: anywhere;
 }
 .document-number:hover,
@@ -120,26 +121,26 @@
   font-size: 11px;
 }
 .document-status-zoho {
-  color: light-dark(var(--blue), #9cc8ec);
-  background: light-dark(var(--blue-surface), #182b3a);
-  border: 1px solid light-dark(var(--blue-border), #2b465c);
+  color: var(--blue);
+  background: var(--blue-surface);
+  border: 1px solid var(--blue-border);
 }
 .document-status-fiscal {
-  color: light-dark(var(--purple), #c2b3e8);
-  background: light-dark(var(--purple-surface), #272139);
-  border: 1px solid light-dark(var(--purple-border), #483a61);
+  color: var(--purple);
+  background: var(--purple-surface);
+  border: 1px solid var(--purple-border);
 }
 .document-status-writeback {
-  color: light-dark(var(--green), #9bd9c3);
-  background: light-dark(var(--green-surface), #17332b);
-  border: 1px solid light-dark(var(--green-border), #2b594a);
+  color: var(--green);
+  background: var(--green-surface);
+  border: 1px solid var(--green-border);
 }
 .document-unavailable {
   color: var(--muted);
   font-size: 12px;
 }
 .document-mono {
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-code);
 }
 .document-pagination {
   font-variant-numeric: tabular-nums;
@@ -148,10 +149,10 @@
 .document-page-buttons {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-sm);
 }
 .document-pagination select {
-  padding: 7px;
+  padding: var(--space-xs);
   background: var(--surface-2);
   border: 1px solid var(--border-strong);
   border-radius: 5px;
@@ -162,12 +163,12 @@
   justify-content: space-between;
   align-items: start;
   gap: 20px;
-  padding: 24px;
+  padding: var(--space-lg);
   border-bottom: 1px solid var(--border);
 }
 .document-detail h2 {
   font-size: 26px;
-  margin: 8px 0;
+  margin: var(--space-xs) 0;
   letter-spacing: -0.5px;
   overflow-wrap: anywhere;
 }
@@ -179,33 +180,33 @@
 .document-status-pair {
   display: flex;
   flex-wrap: wrap;
-  gap: 18px;
+  gap: 20px;
 }
 .document-status-pair > span {
   display: grid;
-  gap: 8px;
+  gap: var(--space-xs);
   color: var(--muted);
   font-size: 11px;
 }
 .document-section {
-  padding: 24px;
+  padding: var(--space-lg);
   border-bottom: 1px solid var(--border);
 }
 .document-section h3 {
   font-size: 13px;
-  margin: 0 0 18px;
+  margin: 0 0 20px;
   font-weight: 600;
 }
 .document-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 22px 30px;
+  gap: var(--space-lg) 32px;
   margin: 0;
 }
 .document-detail dt {
   color: var(--muted);
   font-size: 11px;
-  margin-bottom: 7px;
+  margin-bottom: var(--space-xs);
 }
 .document-detail dd {
   margin: 0;
@@ -215,7 +216,7 @@
 .document-line-description {
   display: block;
   color: var(--muted);
-  margin-top: 5px;
+  margin-top: var(--space-2xs);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -225,15 +226,15 @@
 .document-financials {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(240px, 320px);
-  gap: 40px;
+  gap: var(--space-xl);
 }
 .document-notes {
   font-size: 12px;
   line-height: 1.7;
-  color: light-dark(var(--text), #b6c0c8);
+  color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  margin: 0 0 18px;
+  margin: 0 0 20px;
 }
 .document-totals,
 .document-tax-list {
@@ -243,14 +244,14 @@
 .document-tax-list > div {
   display: flex;
   justify-content: space-between;
-  gap: 18px;
-  padding: 10px 0;
+  gap: 20px;
+  padding: var(--space-sm) 0;
   font-variant-numeric: tabular-nums;
 }
 .document-totals > div:nth-child(5) {
   border-top: 1px solid var(--border-strong);
-  margin-top: 8px;
-  padding-top: 18px;
+  margin-top: var(--space-xs);
+  padding-top: 20px;
 }
 .document-totals > div:nth-child(5) dd {
   font-size: 18px;
@@ -259,13 +260,13 @@
 .document-qr-link {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-xs);
 }
 .document-section .document-attempt-heading {
   margin-top: 28px;
 }
 .document-detail-footer {
-  padding: 16px 24px;
+  padding: var(--space-md) var(--space-lg);
   color: var(--muted);
   font-size: 11px;
 }
@@ -281,27 +282,27 @@
   }
   .document-financials {
     grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
+    gap: var(--space-lg);
   }
 }
 .document-lookup {
-  margin-top: 16px;
-  padding: 16px;
+  margin-top: var(--space-md);
+  padding: var(--space-md);
 }
 .document-lookup label {
   flex: 1;
 }
 .g03-state {
-  padding: 18px;
+  padding: 20px;
   border-radius: 8px;
 }
 .g03-state h2 {
-  margin: 14px 0 8px;
+  margin: var(--space-md) 0 var(--space-xs);
 }
 .g03-warning {
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid light-dark(var(--amber-border), #b7791f);
-  padding: 16px;
+  background: var(--amber-surface);
+  border: 1px solid var(--amber-border);
+  padding: var(--space-md);
   border-radius: 8px;
 }
 .g03-fields {
@@ -311,14 +312,14 @@
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: #000a;
+  background: var(--overlay);
   display: grid;
   place-items: center;
   padding: 20px;
 }
 .g03-dialog {
   max-width: 560px;
-  padding: 26px;
+  padding: 28px;
   line-height: 1.7;
 }
 .g03-dialog .document-page-buttons {
@@ -327,36 +328,36 @@
   margin-top: 20px;
 }
 .button.danger {
-  color: light-dark(var(--text), #fff);
-  background: #8f3037;
-  border: 1px solid light-dark(var(--red-border), #c44b55);
+  color: var(--danger-ink);
+  background: var(--danger-fill);
+  border: 1px solid var(--red-border);
 }
 .button.danger:hover:not(:disabled) {
-  background: #a63a43;
+  background: var(--danger-hover);
 }
 .g03-cancellation-result {
   display: block;
-  margin-top: 16px;
-  border-left: 3px solid var(--amber);
+  margin-top: var(--space-md);
+  border: 1px solid var(--amber-border);
 }
 .g03-cancellation-result[role='status'] {
-  border-left-color: var(--green);
+  border-color: var(--green-border);
 }
 .g03-cancellation-result p {
-  margin: 8px 0;
+  margin: var(--space-xs) 0;
 }
 .document-evidence {
   max-width: 100%;
   max-height: 400px;
   overflow: auto;
-  padding: 12px;
-  background: #0003;
+  padding: var(--space-sm);
+  background: var(--surface-2);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 12px;
 }
 .document-command {
-  padding: 12px 0;
+  padding: var(--space-sm) 0;
   border-bottom: 1px solid var(--border);
 }
 .document-command summary {
@@ -368,18 +369,18 @@
 .document-reconciliation-evidence {
   min-width: 240px;
   max-width: 420px;
-  padding: 12px 0;
+  padding: var(--space-sm) 0;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .document-reconciliation-evidence .document-fields {
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: var(--space-md);
 }
 .document-reconciliation-evidence dt {
   color: var(--muted);
   font-size: 11px;
-  margin-bottom: 5px;
+  margin-bottom: var(--space-2xs);
 }
 .document-reconciliation-evidence dd {
   margin: 0;
@@ -387,8 +388,8 @@
 .document-provenance-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-  margin-top: 24px;
+  gap: var(--space-lg);
+  margin-top: var(--space-lg);
 }
 .document-provenance-grid .document-fields {
   grid-template-columns: minmax(0, 1fr);
@@ -405,7 +406,7 @@
   .request-heading .button {
     font-size: 11px;
     width: auto;
-    padding: 0 12px;
+    padding: 0 var(--space-sm);
   }
   .document-filter-form,
   .document-lookup {
@@ -415,4 +416,266 @@
 }
 .request-scope-note {
   display: block;
+}
+
+/* Registers share a search row and a separate, directly addressable ID lookup. */
+.page-wrap .document-controls,
+.page-wrap .document-lookup {
+  padding: var(--space-md);
+}
+.document-controls .document-filter-form {
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+.document-filter-form > label {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.document-filter-form > .document-search {
+  flex: 2 1 15rem;
+}
+.document-filter-form > label:has(select) {
+  flex-basis: 14rem;
+}
+.document-controls label,
+.document-lookup label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  min-width: 0;
+}
+.document-controls :is(input, select),
+.document-lookup input {
+  height: 40px;
+  font-weight: 400;
+  padding: var(--space-xs) var(--space-sm);
+}
+.page-wrap :is(.document-filter-form, .document-lookup, .request-filters) .button {
+  min-height: 40px;
+  white-space: nowrap;
+}
+.document-controls .api-note {
+  font-size: var(--text-sm);
+  margin: var(--space-sm) 0 0;
+}
+.document-controls .document-advanced {
+  margin-top: var(--space-xs);
+}
+.document-advanced summary,
+.document-reconciliation summary {
+  color: var(--green);
+  font-size: var(--text-sm);
+}
+.document-controls .document-filter-grid {
+  gap: var(--space-sm);
+  align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.document-controls .request-filters {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.page-wrap .request-controls {
+  margin-bottom: 0;
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+}
+.request-controls + .document-lookup {
+  margin: 0 0 var(--space-lg);
+  border-radius: 0 0 var(--radius-panel) var(--radius-panel);
+  background: var(--surface-2);
+  border-top: 0;
+}
+.document-lookup label {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-md);
+}
+.page-wrap .request-scope-note {
+  display: block;
+  line-height: 1.6;
+}
+.request-register {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+}
+.request-register caption {
+  padding: var(--space-md);
+  font-size: var(--text-md);
+  font-weight: 600;
+  text-align: left;
+}
+.page-wrap .request-register .request-history-id {
+  font-family: var(--font-code);
+  font-size: var(--text-xs);
+  padding: var(--space-xs) var(--space-xs);
+  line-height: 1.5;
+  min-height: 36px;
+  height: auto;
+  width: max-content;
+  max-width: 100%;
+  min-width: 0;
+  white-space: nowrap;
+  color: var(--green);
+}
+.request-history-label {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.request-register .api-data-table :is(th, td):first-child {
+  width: fit-content;
+  min-width: 8rem;
+}
+.document-table {
+  font-size: var(--text-sm);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.document-table :is(th, td) {
+  padding: var(--space-sm) var(--space-md);
+}
+.document-table th {
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.document-table :is(th, td):first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--surface);
+  box-shadow: 1px 0 var(--border);
+  max-width: min(15rem, 40vi);
+  overflow-wrap: anywhere;
+  z-index: 1;
+}
+.document-table th:first-child,
+.document-table tr:hover td:first-child {
+  background: var(--surface-2);
+}
+.document-table .document-number {
+  font-weight: 600;
+}
+.document-pagination {
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+.document-pagination,
+.document-page-buttons {
+  flex-wrap: wrap;
+}
+.document-detail :is(dt, dd),
+.document-fields :is(dt, dd) {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.document-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-md);
+}
+.document-fields dt,
+.document-detail dt {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.document-detail dd,
+.document-fields dd {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+.document-section h3 {
+  font-size: var(--text-md);
+}
+.document-financials {
+  background: var(--surface-2);
+}
+.document-totals > div:nth-child(5) dd {
+  font-size: var(--text-lg);
+  color: var(--green);
+}
+.document-command summary {
+  overflow-wrap: anywhere;
+}
+.document-evidence {
+  font-family: var(--font-code);
+}
+.page-wrap .receipt-state-panel {
+  padding: var(--space-md);
+  margin-bottom: var(--space-lg);
+}
+.receipt-state-panel .g03-state {
+  display: grid;
+  gap: var(--space-xs) var(--space-md);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.receipt-state-panel .g03-state > span {
+  grid-column: 2;
+  grid-row: 1;
+}
+.receipt-state-panel .g03-state h2 {
+  grid-row: 1;
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+.receipt-state-panel .g03-state p {
+  grid-column: 1 / -1;
+}
+.receipt-state-panel .g03-fields {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: var(--space-md);
+}
+.g03-dialog {
+  width: 100%;
+  max-height: calc(100dvh - 40px);
+  overflow: auto;
+}
+.g03-dialog h2 {
+  margin-bottom: var(--space-md);
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+@media (width < 72rem) {
+  .document-controls .request-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (width < 40rem) {
+  .document-filter-form > :is(label, .document-search, label:has(select)) {
+    flex-basis: auto;
+  }
+  .document-controls .request-filters,
+  .document-lookup label,
+  .receipt-state-panel .g03-state {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .document-lookup label {
+    gap: var(--space-xs);
+  }
+  .receipt-state-panel .g03-state > span {
+    grid-area: auto;
+    justify-self: start;
+  }
+  .document-detail-header,
+  .document-section,
+  .g03-dialog {
+    padding: var(--space-md);
+  }
+  .document-detail h2 {
+    font-size: var(--text-lg);
+  }
+  .page-wrap :is(.document-filter-form, .document-lookup, .request-filters) .button {
+    min-height: 44px;
+  }
+  .document-table td:first-child .books-document-actions a {
+    max-width: 100%;
+    white-space: normal;
+  }
+  .document-table :is(th, td) {
+    padding: var(--space-sm) var(--space-sm);
+  }
+  .document-table th:first-child {
+    white-space: normal;
+  }
 }

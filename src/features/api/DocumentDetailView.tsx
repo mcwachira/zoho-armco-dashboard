@@ -69,7 +69,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
       <dd>
         {children === null || children === undefined || children === '' ? (
           <span className="document-unavailable" title="Unavailable" aria-label="Unavailable">
-            —
+            {'—'}
           </span>
         ) : (
           children
@@ -412,14 +412,10 @@ export function DocumentDetailView({
                     ? 'Yes'
                     : 'No'}
               </Field>
-              <Field label="CU serial number">{fiscal.cuSerialNumber}</Field>
               <Field label="CU receipt number">{fiscal.cuReceiptNumber}</Field>
               <Field label="Fiscalized at (Nairobi)">
                 {documentDate(fiscal.fiscalizedAt, true)}
               </Field>
-              <Field label="Device result">{fiscal.deviceResult}</Field>
-              <Field label="Error code">{fiscal.errorCode}</Field>
-              <Field label="Error details">{fiscal.errorMessage}</Field>
               <Field label="KRA QR verification">
                 {verificationUrl ? (
                   <a
@@ -447,39 +443,29 @@ export function DocumentDetailView({
             <h3 className="document-attempt-heading">Persisted fiscalization snapshot</h3>
             {fiscal.snapshot ? (
               <>
+                <p className="document-muted">
+                  Unrestricted source item text and identifiers without a verified value format are
+                  omitted from this response. Numeric line values remain available.
+                </p>
                 <p>Captured: {documentDate(fiscal.snapshot.capturedAt, true)}</p>
-                <div className="document-table-scroll">
+                <div
+                  className="document-table-scroll"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Persisted line items"
+                >
                   <table className="document-table">
                     <thead>
                       <tr>
-                        <th>Item</th>
-                        <th>Item ID</th>
-                        <th>Quantity</th>
-                        <th>Original unit price</th>
-                        <th>G03 tax class</th>
-                        <th>HS code</th>
-                        <th>HS name</th>
-                        <th>Exemption number</th>
+                        <th scope="col">Quantity</th>
+                        <th scope="col">Original unit price</th>
                       </tr>
                     </thead>
                     <tbody>
                       {fiscal.snapshot.lineItems?.map((line, index) => (
                         <tr key={index}>
-                          <td>
-                            {line.name ?? 'Unavailable'}
-                            <small className="document-line-description">{line.description}</small>
-                          </td>
-                          <td>{line.itemId ?? 'Unavailable'}</td>
                           <td>{documentAmount(line.quantity)}</td>
                           <td>{documentAmount(line.unitPrice)}</td>
-                          <td>{line.taxClass ?? 'Unavailable'}</td>
-                          <td>{line.hsCode ?? 'Unavailable'}</td>
-                          <td>{line.hsName === '' ? '(empty)' : (line.hsName ?? 'Unavailable')}</td>
-                          <td>
-                            {line.exemptionNum === ''
-                              ? '(empty)'
-                              : (line.exemptionNum ?? 'Unavailable')}
-                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -489,48 +475,37 @@ export function DocumentDetailView({
             ) : (
               <p className="document-muted">Persisted fiscalization snapshot unavailable.</p>
             )}
-            <h3 className="document-attempt-heading">Actual G03 command values and responses</h3>
+            <h3 className="document-attempt-heading">G03 command summary</h3>
             {fiscal.commandSequence?.length ? (
               fiscal.commandSequence.map((command, index) => (
                 <details className="document-command" key={index}>
                   <summary>
-                    {index + 1}. {command.command ?? 'Command unavailable'}
+                    {index + 1}. {command.command}
                   </summary>
-                  <h4>Actual command arguments</h4>
-                  <pre className="document-evidence">
-                    {command.arguments ? JSON.stringify(command.arguments, null, 2) : 'Unavailable'}
-                  </pre>
-                  <h4>Actual device response</h4>
-                  <pre className="document-evidence">{command.response ?? 'Unavailable'}</pre>
-                  <p>
-                    {command.errorCode} {command.errorMessage}
+                  <p className="document-muted">
+                    Raw device payloads are excluded from Dashboard responses to protect sensitive
+                    information.
                   </p>
                 </details>
               ))
             ) : (
-              <p className="document-muted">Actual G03 command sequence unavailable.</p>
+              <p className="document-muted">Validated G03 command names are unavailable.</p>
             )}
             <div className="document-provenance-grid">
               <section>
-                <h3>Actual device response values</h3>
+                <h3>Validated fiscal receipt evidence</h3>
                 <dl className="document-fields">
-                  <Field label="CU serial number">{fiscal.deviceValues?.cuSerialNumber}</Field>
                   <Field label="CU receipt number">{fiscal.deviceValues?.cuReceiptNumber}</Field>
                   <Field label="KRA QR URL">{fiscal.deviceValues?.kraQrUrl}</Field>
                   <Field label="Fiscalized at">{fiscal.deviceValues?.fiscalizedAt}</Field>
-                  <Field label="KRA transmission result">
-                    {fiscal.deviceValues?.kraTransmissionResult}
-                  </Field>
                 </dl>
               </section>
               <section>
-                <h3>Values written back to Zoho</h3>
+                <h3>Validated values written back to Zoho</h3>
                 <dl className="document-fields">
-                  <Field label="CU serial number">{fiscal.writebackValues?.cuSerialNumber}</Field>
                   <Field label="CU receipt number">{fiscal.writebackValues?.cuReceiptNumber}</Field>
                   <Field label="KRA QR URL">{fiscal.writebackValues?.kraQrUrl}</Field>
                   <Field label="Fiscalized at">{fiscal.writebackValues?.fiscalizedAt}</Field>
-                  <Field label="Writeback result">{fiscal.writebackValues?.result}</Field>
                 </dl>
               </section>
             </div>
@@ -549,8 +524,7 @@ export function DocumentDetailView({
                       <th scope="col">Status</th>
                       <th scope="col">Started (Nairobi)</th>
                       <th scope="col">Completed (Nairobi)</th>
-                      <th scope="col">Device result</th>
-                      <th scope="col">Error</th>
+                      <th scope="col">Safe command summary</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -562,25 +536,16 @@ export function DocumentDetailView({
                         </td>
                         <td>{documentDate(attempt.startedAt, true)}</td>
                         <td>{documentDate(attempt.completedAt, true)}</td>
-                        <td>{attempt.deviceResult || '—'}</td>
                         <td>
-                          {[attempt.errorCode, attempt.errorMessage].filter(Boolean).join(': ') ||
-                            '—'}
-                          {attempt.commandSequence?.map((command, commandIndex) => (
-                            <details key={commandIndex}>
-                              <summary>{command.command ?? 'Command'}</summary>
-                              <pre className="document-evidence">
-                                {JSON.stringify(command.arguments, null, 2) ??
-                                  'Arguments unavailable'}
-                              </pre>
-                              <pre className="document-evidence">
-                                {command.response ?? 'Response unavailable'}
-                              </pre>
-                              <p>
-                                {command.errorCode} {command.errorMessage}
-                              </p>
-                            </details>
-                          ))}
+                          {attempt.commandSequence?.length ? (
+                            <ul className="document-safe-commands">
+                              {attempt.commandSequence.map((command, commandIndex) => (
+                                <li key={commandIndex}>{command.command}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            '—'
+                          )}
                         </td>
                       </tr>
                     ))}

@@ -12,11 +12,12 @@ import {
   documentQuerySchema,
   documentPageSchema,
   documentDetailSchema,
+  documentDetailUpstreamSchema,
 } from './document-contracts'
+import { projectDocumentDetailEvidence } from '../../../api/_lib/document-evidence-projection'
 import {
   invoiceDocumentFixture,
   creditNoteDocumentFixture,
-  fiscalizationFixture,
   documentPageFixture,
   reconciledReceiptFixture,
   detailedFiscalizationFixture,
@@ -26,6 +27,33 @@ import {
   zohoInvoiceDetailSample,
   zohoCreditNoteDetailSample,
 } from './__fixtures__/zoho-response-samples'
+
+const receiptNumber = '0110162170000105405'
+const verificationUrl =
+  'https://itax.kra.go.ke/KRA-Portal/invoiceChk.htm?actionCode=loadPage&invoiceNo=0110162170000105405'
+const safeFiscalizationFixture = {
+  requestId: 'fixture-request-42',
+  status: 'Pending',
+  executionStatus: 'Succeeded',
+  cuReceiptNumber: receiptNumber,
+  kraQrUrl: verificationUrl,
+  fiscalizedAt: '2026-11-10T10:30:00Z',
+  receiptConfirmed: true,
+  kraTransmissionStatus: 'TRANSMISSION_CONFIRMED',
+  deviceValues: {
+    cuReceiptNumber: receiptNumber,
+    kraQrUrl: verificationUrl,
+    fiscalizedAt: '2026-11-10T10:30:00Z',
+  },
+  attempts: [
+    {
+      attemptNumber: 1,
+      status: 'Failed',
+      startedAt: '2026-11-10T10:29:00Z',
+      completedAt: '2026-11-10T10:30:00Z',
+    },
+  ],
+}
 
 afterEach(() => {
   cleanup()
@@ -305,7 +333,7 @@ describe('document registers with synthetic provisional-field fixtures', () => {
         return Response.json(
           documentPageFixture(
             [
-              { ...document, fiscalizationRequest: fiscalizationFixture },
+              { ...document, fiscalizationRequest: safeFiscalizationFixture },
               {
                 ...document,
                 invoice_id: 'fixture-other',
@@ -327,9 +355,9 @@ describe('document registers with synthetic provisional-field fixtures', () => {
         name: kind === 'invoice' ? 'Invoice table' : 'Credit-note table',
       })
       expect(within(table).getAllByText(document.status)).toHaveLength(2)
-      expect(within(table).getByText('FIXTURE_REVIEW_PENDING')).toBeInTheDocument()
+      expect(within(table).getByText('Pending')).toBeInTheDocument()
       expect(within(table).getByText('Not processed')).toBeInTheDocument()
-      expect(within(table).getByRole('cell', { name: 'UI-FIXTURE-RECEIPT' })).toBeInTheDocument()
+      expect(within(table).getByRole('cell', { name: receiptNumber })).toBeInTheDocument()
       if (kind === 'invoice') {
         expect(within(table).getByRole('columnheader', { name: 'Balance' })).toBeInTheDocument()
         expect(within(table).getAllByRole('cell', { name: '0.00' })).toHaveLength(2)
@@ -362,7 +390,7 @@ describe('document registers with synthetic provisional-field fixtures', () => {
                 documentType: kind,
                 zohoDocumentId: id,
                 document: doc,
-                fiscalizationRequest: fiscalizationFixture,
+                fiscalizationRequest: safeFiscalizationFixture,
               }
             : documentPageFixture([{ ...doc, fiscalizationRequest: null }], { page: 3 }),
         ),
@@ -378,11 +406,11 @@ describe('document registers with synthetic provisional-field fixtures', () => {
         `?page=3&search=UI&status=${doc.status}`,
       )
       expect(screen.getByText('fixture-request-42')).toBeInTheDocument()
-      expect(screen.getByText('FIXTURE_EXECUTION_STATUS')).toBeInTheDocument()
-      expect(screen.getByText('FIXTURE_ATTEMPT_STATUS')).toBeInTheDocument()
+      expect(screen.getByText('Succeeded')).toBeInTheDocument()
+      expect(screen.getByText('Failed')).toBeInTheDocument()
       expect(screen.getByRole('link', { name: 'Open KRA verification' })).toHaveAttribute(
         'href',
-        fiscalizationFixture.kraQrUrl,
+        safeFiscalizationFixture.kraQrUrl,
       )
       expect(screen.getByRole('link', { name: 'Open KRA verification' })).toHaveAttribute(
         'rel',
@@ -583,7 +611,7 @@ describe('document registers with synthetic provisional-field fixtures', () => {
 })
 
 describe('provisional projection safety and formatting', () => {
-  it('strips private fields and retains invalid receipt URL text without coercing nested values', () => {
+  it('preserves outer stripping while rejecting unprojected technical evidence', () => {
     const data = documentDetailSchema.parse({
       documentType: 'invoice',
       zohoDocumentId: 'fixture',
@@ -594,19 +622,38 @@ describe('provisional projection safety and formatting', () => {
         line_items: [{ name: 'fixture', privatePayload: 'hidden' }],
       },
       fiscalizationRequest: {
-        status: 'UNFAMILIAR_SOURCE_STATUS',
-        kraQrUrl: 'javascript:alert(1)',
-        access_token: 'private',
-        attempts: [{ privatePayload: 'hidden' }],
+        status: 'Succeeded',
+        kraQrUrl: verificationUrl,
+        commandSequence: [{ command: 'CloseReceipt' }],
       },
       privatePayload: 'hidden',
     })
     expect(JSON.stringify(data)).not.toMatch(/private|hidden/)
-    expect(data.fiscalizationRequest?.kraQrUrl).toBe('javascript:alert(1)')
+    expect(data.fiscalizationRequest?.kraQrUrl).toBe(verificationUrl)
     expect(data.document.total).toBeUndefined()
     expect(data.document).not.toHaveProperty('customer_pin')
     expect(JSON.stringify(data)).not.toContain('excluded-customer-tax-identifier')
-    expect(data.fiscalizationRequest?.status).toBe('UNFAMILIAR_SOURCE_STATUS')
+    expect(data.fiscalizationRequest?.status).toBe('Succeeded')
+    expect(data.fiscalizationRequest).not.toHaveProperty('access_token')
+    expect(
+      documentDetailSchema.safeParse({
+        documentType: 'invoice',
+        zohoDocumentId: 'fixture',
+        document: {},
+        fiscalizationRequest: {
+          status: 'Succeeded',
+          commandSequence: [{ command: 'CloseReceipt', response: 'SYNTHETIC_OPAQUE_SECRET' }],
+        },
+      }).success,
+    ).toBe(false)
+    expect(
+      documentDetailSchema.safeParse({
+        documentType: 'invoice',
+        zohoDocumentId: 'fixture',
+        document: {},
+        fiscalizationRequest: { status: 'SYNTHETIC_OPAQUE_SECRET' },
+      }).success,
+    ).toBe(false)
     expect(documentAmount('9007199254740993.25')).toBe('9,007,199,254,740,993.25')
     expect(documentAmount('0.00')).toBe('0.00')
     expect(documentAmount(null)).toBe('—')
@@ -638,26 +685,26 @@ describe('persisted CU/KRA document reconciliation', () => {
       label: 'missing CU receipt',
       status: 'MISSING_CU_RECEIPT_NUMBER',
       fiscal: {
-        cuReceiptNumber: null,
+        cuReceiptNumber: undefined,
         kraQrUrl: 'https://verification.example.test/?invoiceNo=001',
       },
     },
     {
       label: 'missing KRA URL',
       status: 'MISSING_KRA_URL',
-      fiscal: { cuReceiptNumber: '001', kraQrUrl: null },
+      fiscal: { cuReceiptNumber: '001', kraQrUrl: undefined },
     },
     {
       label: 'malformed KRA URL',
-      status: 'INVALID_KRA_URL',
-      fiscal: { cuReceiptNumber: '001', kraQrUrl: 'not-an-absolute-url' },
+      status: 'MISSING_KRA_URL',
+      fiscal: { cuReceiptNumber: '001', kraQrUrl: undefined },
     },
     {
-      label: 'missing invoiceNo',
-      status: 'MISSING_INVOICE_NO',
+      label: 'invoiceNo-less URL excluded before browser response',
+      status: 'MISSING_KRA_URL',
       fiscal: {
         cuReceiptNumber: '001',
-        kraQrUrl: 'https://verification.example.test/?receiptNumber=001',
+        kraQrUrl: undefined,
       },
     },
     { label: 'unavailable receipt values', status: 'NOT_AVAILABLE', fiscal: null },
@@ -670,14 +717,14 @@ describe('persisted CU/KRA document reconciliation', () => {
         cuReceiptNumber: '001',
         kraUrl: 'https://verification.example.test/?invoiceNo=002',
         invoiceNo: '001',
-        reason: 'Unverified supplied result',
+        reason: 'Source reconciliation explanation omitted from this response.',
       },
     },
     {
       label: 'nonblank CU whitespace',
-      status: 'MISMATCH',
+      status: 'MISSING_CU_RECEIPT_NUMBER',
       fiscal: {
-        cuReceiptNumber: ' 001',
+        cuReceiptNumber: undefined,
         kraQrUrl: 'https://verification.example.test/?invoiceNo=001',
       },
     },
@@ -753,7 +800,7 @@ describe('persisted CU/KRA document reconciliation', () => {
         kind === 'invoice'
           ? invoiceDocumentFixture.invoice_number
           : creditNoteDocumentFixture.creditnote_number
-      const fiscal = { ...fiscalizationFixture, ...reconciledReceiptFixture }
+      const fiscal = { ...safeFiscalizationFixture, ...reconciledReceiptFixture }
       const fetch = vi.fn().mockImplementation(async (url: string) =>
         Response.json(
           /\/api\/dashboard\/documents\/(?:invoices|credit-notes)\/[^/?]+$/.test(url)
@@ -791,6 +838,35 @@ describe('persisted CU/KRA document reconciliation', () => {
     },
   )
 
+  it('shows only safe projected receipt evidence in the list disclosure', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(
+        Response.json(
+          documentPageFixture([
+            { ...invoiceDocumentFixture, fiscalizationRequest: safeFiscalizationFixture },
+          ]),
+        ),
+      )
+    await renderDocuments('invoice', '/reconciliation?kind=invoice', fetch, true)
+    const table = await screen.findByRole('region', { name: 'Invoice table' })
+    await userEvent.click(within(table).getByText('View fiscalization evidence'))
+    expect(within(table).getByText('Transmission status').nextElementSibling).toHaveTextContent(
+      'TRANSMISSION_CONFIRMED',
+    )
+    expect(within(table).getByText('CU receipt number').nextElementSibling).toHaveTextContent(
+      receiptNumber,
+    )
+    expect(
+      within(table).getByText('Technical payload details').nextElementSibling,
+    ).toHaveTextContent(
+      'Raw device payloads are excluded from Dashboard responses to protect sensitive information.',
+    )
+    expect(
+      within(table).queryByText(/SYNTHETIC_.*SECRET|raw response|password/i),
+    ).not.toBeInTheDocument()
+  })
+
   it.each(['invoice', 'credit_note'] as const)(
     'filters %s mismatch and missing values only on the loaded source page',
     async (kind) => {
@@ -811,9 +887,9 @@ describe('persisted CU/KRA document reconciliation', () => {
               makeRow('Matching document', reconciledReceiptFixture),
               makeRow('Mismatched document', {
                 ...reconciledReceiptFixture,
-                cuReceiptNumber: '000DIFFERENT',
+                cuReceiptNumber: '0110162170000105406',
               }),
-              makeRow('Missing URL document', { cuReceiptNumber: '000RECEIPT' }),
+              makeRow('Missing URL document', { cuReceiptNumber: receiptNumber }),
             ],
             { page, total: 80, hasMore: true },
           ),
@@ -855,19 +931,23 @@ describe('persisted CU/KRA document reconciliation', () => {
     },
   )
 
-  it('shows an invalid persisted URL as reconciliation evidence without rendering an unsafe link', async () => {
+  it('rejects an invalid persisted URL and never places it in the browser response', async () => {
     const fetch = vi.fn().mockResolvedValue(
       Response.json({
         documentType: 'invoice',
         zohoDocumentId: invoiceDocumentFixture.invoice_id,
         document: invoiceDocumentFixture,
-        fiscalizationRequest: { ...reconciledReceiptFixture, kraQrUrl: 'javascript:alert(1)' },
+        fiscalizationRequest: {
+          ...safeFiscalizationFixture,
+          kraQrUrl: undefined,
+          deviceValues: { cuReceiptNumber: receiptNumber },
+        },
       }),
     )
     await renderDocuments('invoice', `/invoices?id=${invoiceDocumentFixture.invoice_id}`, fetch)
     const comparison = await screen.findByRole('region', { name: 'CU/KRA receipt reconciliation' })
-    expect(within(comparison).getByText('INVALID_KRA_URL')).toBeInTheDocument()
-    expect(within(comparison).getByText('javascript:alert(1)')).toBeInTheDocument()
+    expect(within(comparison).getByText('MISSING_KRA_URL')).toBeInTheDocument()
+    expect(within(comparison).queryByText('javascript:alert(1)')).not.toBeInTheDocument()
     expect(within(comparison).queryByRole('link')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Open KRA verification' })).not.toBeInTheDocument()
     expect(
@@ -875,6 +955,14 @@ describe('persisted CU/KRA document reconciliation', () => {
         .getAllByRole('link')
         .every((link) => !link.getAttribute('href')?.startsWith('javascript:')),
     ).toBe(true)
+    expect(
+      documentDetailSchema.safeParse({
+        documentType: 'invoice',
+        zohoDocumentId: invoiceDocumentFixture.invoice_id,
+        document: invoiceDocumentFixture,
+        fiscalizationRequest: { kraQrUrl: 'javascript:alert(1)' },
+      }).success,
+    ).toBe(false)
   })
 
   it.each(['invoice', 'credit_note'] as const)(
@@ -889,21 +977,31 @@ describe('persisted CU/KRA document reconciliation', () => {
         ? invoiceDocumentFixture.invoice_number
         : creditNoteDocumentFixture.creditnote_number
       const requestId = `internal-${kind}-request-42`
-      const url = 'https://verify.example.test/?invoiceNo=000REC-42'
+      const url = verificationUrl
       const fiscalizationRequest = {
-        ...fiscalizationFixture,
+        ...safeFiscalizationFixture,
         requestId,
         status: 'Succeeded',
         executionStatus: 'Succeeded',
         kraTransmissionStatus: 'TRANSMISSION_CONFIRMED',
         fiscalizedAt: '2026-11-24T12:00:00.000Z',
-        attempts: [{ attemptNumber: 1, status: 'Succeeded' }],
+        commandSequence: [{ command: 'SellPLUfromExtDB' }],
+        attempts: [
+          {
+            attemptNumber: 1,
+            status: 'Succeeded',
+            commandSequence: [{ command: 'CloseReceipt' }],
+          },
+        ],
         deviceValues: {
-          cuSerialNumber: 'CU-SERIAL-FIXTURE',
-          cuReceiptNumber: '000REC-42',
+          cuReceiptNumber: receiptNumber,
           kraQrUrl: url,
           fiscalizedAt: '2026-11-24T12:00:00.000Z',
-          kraTransmissionResult: 'Accepted',
+        },
+        writebackValues: {
+          cuReceiptNumber: receiptNumber,
+          kraQrUrl: url,
+          fiscalizedAt: '2026-11-24T12:00:00.000Z',
         },
       }
       const fetch = vi
@@ -922,7 +1020,7 @@ describe('persisted CU/KRA document reconciliation', () => {
       const table = screen.getByRole('region', {
         name: isInvoice ? 'Invoice table' : 'Credit-note table',
       })
-      expect(within(table).getAllByText('000REC-42').length).toBeGreaterThan(0)
+      expect(within(table).getAllByText(receiptNumber).length).toBeGreaterThan(0)
       expect(within(table).getByRole('link', { name: 'Open KRA verification' })).toHaveAttribute(
         'href',
         url,
@@ -937,10 +1035,7 @@ describe('persisted CU/KRA document reconciliation', () => {
         `/requests?kind=${kind}&id=${requestId}`,
       )
       expect(within(table).getByText('CU receipt number').nextElementSibling).toHaveTextContent(
-        '000REC-42',
-      )
-      expect(within(table).getByText('CU serial number').nextElementSibling).toHaveTextContent(
-        'CU-SERIAL-FIXTURE',
+        receiptNumber,
       )
       expect(within(table).getByText('Attempts').nextElementSibling).toHaveTextContent('1')
       expect(fetch).toHaveBeenCalledWith(
@@ -1006,14 +1101,42 @@ describe('rich persisted document evidence', () => {
           { name: 'Original Zoho second item', quantity: '1', rate: '20.00', item_total: '20.00' },
         ],
       }
-      const fetch = vi.fn().mockResolvedValue(
-        Response.json({
-          documentType: kind,
-          zohoDocumentId: id,
-          document: doc,
-          fiscalizationRequest: detailedFiscalizationFixture,
-        }),
+      const upstream = {
+        documentType: kind,
+        zohoDocumentId: id,
+        document: doc,
+        fiscalizationRequest: {
+          ...safeFiscalizationFixture,
+          status: 'Succeeded',
+          executionStatus: 'Succeeded',
+          receiptConfirmed: true,
+          snapshot: detailedFiscalizationFixture.snapshot,
+          commandSequence: [{ command: 'SellPLUfromExtDB' }],
+          deviceValues: {
+            cuReceiptNumber: receiptNumber,
+            kraQrUrl: verificationUrl,
+            fiscalizedAt: '2026-11-10T10:30:00Z',
+          },
+          writebackValues: {
+            cuReceiptNumber: receiptNumber,
+            kraQrUrl: verificationUrl,
+            fiscalizedAt: '2026-11-10T10:30:00Z',
+          },
+          attempts: [
+            {
+              attemptNumber: 7,
+              status: 'Failed',
+              startedAt: '2026-11-10T10:29:00Z',
+              completedAt: '2026-11-10T10:30:00Z',
+              commandSequence: [{ command: 'CloseReceipt' }],
+            },
+          ],
+        },
+      }
+      const browserResponse = projectDocumentDetailEvidence(
+        documentDetailUpstreamSchema.parse(upstream),
       )
+      const fetch = vi.fn().mockResolvedValue(Response.json(browserResponse))
       await renderDocuments(kind, `${isInvoice ? '/invoices' : '/credit-notes'}?id=${id}`, fetch)
       expect(fetch).toHaveBeenCalledWith(
         `/api/dashboard/documents/${isInvoice ? 'invoices' : 'credit-notes'}/${id}`,
@@ -1031,35 +1154,33 @@ describe('rich persisted document evidence', () => {
         expect(screen.getByText('Credits applied').parentElement).toHaveTextContent('10.00')
         expect(screen.getByText('Payment terms').parentElement).toHaveTextContent('Net 30')
       }
-      expect(screen.getByText('Snapshot item before device commands')).toBeInTheDocument()
-      expect(screen.getByText('Snapshot HS description')).toBeInTheDocument()
-      expect(screen.getByRole('cell', { name: 'A' })).toBeInTheDocument()
-      await userEvent.click(screen.getByText('1. FixtureRegisterItem'))
-      expect(screen.getByText(/Actual device item argument/)).toBeInTheDocument()
-      expect(screen.getByText(/FixtureDeviceValue.*DEVICE-REPLY/)).toBeInTheDocument()
+      expect(screen.getByText(/Unrestricted source item text and identifiers/)).toBeInTheDocument()
+      expect(screen.queryByText('Snapshot item before device commands')).not.toBeInTheDocument()
+      expect(screen.queryByText('Snapshot HS description')).not.toBeInTheDocument()
+      expect(screen.queryByRole('cell', { name: 'A' })).not.toBeInTheDocument()
+      expect(screen.getByText('40.00')).toBeInTheDocument()
+      await userEvent.click(screen.getByText('1. SellPLUfromExtDB'))
+      expect(
+        screen.getByText(/Raw device payloads are excluded from Dashboard responses/),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/Actual device item argument/)).not.toBeInTheDocument()
+      expect(screen.queryByText(/DEVICE-REPLY/)).not.toBeInTheDocument()
       const deviceValues = screen.getByRole('heading', {
-        name: 'Actual device response values',
+        name: 'Validated fiscal receipt evidence',
       }).parentElement!
       const writebackValues = screen.getByRole('heading', {
-        name: 'Values written back to Zoho',
+        name: 'Validated values written back to Zoho',
       }).parentElement!
-      expect(within(deviceValues).getByText('000DEVICE-RECEIPT')).toBeInTheDocument()
-      expect(within(deviceValues).queryByText('000WRITEBACK-RECEIPT')).not.toBeInTheDocument()
-      expect(within(writebackValues).getByText('000WRITEBACK-RECEIPT')).toBeInTheDocument()
+      expect(within(deviceValues).getByText(receiptNumber)).toBeInTheDocument()
+      expect(within(writebackValues).getByText(receiptNumber)).toBeInTheDocument()
       expect(
-        within(writebackValues).getByText('Persisted Zoho writeback response'),
-      ).toBeInTheDocument()
+        within(writebackValues).queryByText(/Persisted Zoho writeback response/),
+      ).not.toBeInTheDocument()
       const attempts = screen.getByRole('region', { name: 'Attempt history table' })
+      expect(within(attempts).getByText('CloseReceipt')).toBeInTheDocument()
       expect(
-        within(attempts).getByText(/FIXTURE_ATTEMPT_DEVICE_ERROR: Actual attempt failure evidence/),
-      ).toBeInTheDocument()
-      await userEvent.click(within(attempts).getByText('FixtureAttemptCommand'))
-      expect(
-        within(attempts).getByText('<Res Code="42">Fixture attempt device failure</Res>'),
-      ).toBeInTheDocument()
-      expect(
-        within(attempts).getByText(/FIXTURE_COMMAND_ERROR Persisted command error/),
-      ).toBeInTheDocument()
+        within(attempts).queryByText(/Fixture attempt device failure|Persisted command error/),
+      ).not.toBeInTheDocument()
       expect(
         screen.queryByRole('button', { name: /retry|fiscalize|execute/i }),
       ).not.toBeInTheDocument()

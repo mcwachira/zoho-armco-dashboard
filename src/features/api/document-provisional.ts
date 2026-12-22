@@ -21,6 +21,15 @@ const value = z
   .union([z.string().max(10_000), z.number().finite()])
   .nullish()
   .catch(undefined)
+const safeSnapshotDecimal = z
+  .union([
+    z
+      .string()
+      .max(24)
+      .regex(/^-?\d{1,16}(?:\.\d{1,6})?$/),
+    z.number().finite(),
+  ])
+  .nullish()
 // Retain bounded source text so reconciliation distinguishes invalid from absent.
 // Rendering validates hyperlinks separately with safeVerificationUrl.
 const verificationUrlText = z.string().max(2048).nullish().catch(undefined)
@@ -97,107 +106,269 @@ export const provisionalZohoDocumentSchema = z.object({
 
 // These are provisional field names, including the nested attempt projection.
 // Presence is never treated as confirmed fiscalization or receipt provenance.
-const attempt = z.object({
-  attemptNumber: value,
-  status: text,
-  startedAt: text,
-  completedAt: text,
-  deviceResult: text,
-  errorCode: text,
-  errorMessage: text,
-  commandSequence: z
-    .array(
-      z.object({
-        command: text,
-        arguments: z.record(z.string(), value).optional(),
-        response: text,
-        errorCode: text,
-        errorMessage: text,
-      }),
-    )
-    .max(1000)
-    .nullish(),
-})
-export const provisionalFiscalizationSchema = z.object({
-  requestId: text,
-  status: text,
-  executionStatus: text,
-  deviceOutcome: text,
-  kraTransmissionStatus: text,
-  writebackStatus: text,
-  submittedAt: text,
-  startedAt: text,
-  completedAt: text,
-  receiptConfirmed: z.boolean().nullish(),
-  requiresManualReview: z.boolean().nullish(),
-  cuSerialNumber: text,
+const upstreamCommand = z
+  .object({
+    command: z.string().max(128).nullish().catch(undefined),
+    arguments: z
+      .record(z.string().max(128), value)
+      .refine((record) => Object.keys(record).length <= 100)
+      .optional(),
+    response: text,
+    errorCode: text,
+    errorMessage: text,
+  })
+  .strict()
+
+const upstreamAttempt = z
+  .object({
+    attemptNumber: value,
+    status: text,
+    startedAt: text,
+    completedAt: text,
+    deviceResult: text,
+    errorCode: text,
+    errorMessage: text,
+    commandSequence: z.array(upstreamCommand).max(1000).nullish(),
+  })
+  .strict()
+
+/** Bounded wire shape accepted only inside the server-side BFF boundary. */
+export const provisionalFiscalizationUpstreamSchema = z
+  .object({
+    requestId: text,
+    status: text,
+    executionStatus: text,
+    deviceOutcome: text,
+    kraTransmissionStatus: text,
+    writebackStatus: text,
+    submittedAt: text,
+    startedAt: text,
+    completedAt: text,
+    receiptConfirmed: z.boolean().nullish(),
+    requiresManualReview: z.boolean().nullish(),
+    cuSerialNumber: text,
+    reconciliation: receiptReconciliationSchema.nullish(),
+    snapshot: z
+      .object({
+        capturedAt: text,
+        lineItems: z
+          .array(
+            z
+              .object({
+                name: text,
+                description: text,
+                itemId: text,
+                quantity: value,
+                unitPrice: value,
+                taxClass: text,
+                hsCode: text,
+                hsName: text,
+                exemptionNum: text,
+              })
+              .strict(),
+          )
+          .max(2000)
+          .nullish(),
+      })
+      .strict()
+      .nullish(),
+    commandSequence: z.array(upstreamCommand).max(1000).nullish(),
+    deviceValues: z
+      .object({
+        cuSerialNumber: text,
+        cuReceiptNumber: text,
+        kraQrUrl: text,
+        fiscalizedAt: text,
+        kraTransmissionResult: text,
+      })
+      .strict()
+      .nullish(),
+    writebackValues: z
+      .object({
+        cuSerialNumber: text,
+        cuReceiptNumber: text,
+        kraQrUrl: text,
+        fiscalizedAt: text,
+        result: text,
+      })
+      .strict()
+      .nullish(),
+    cuReceiptNumber: text,
+    kraQrUrl: verificationUrlText,
+    fiscalizedAt: text,
+    deviceResult: text,
+    errorCode: text,
+    errorMessage: text,
+    attempts: z.array(upstreamAttempt).max(1000).nullish().catch(undefined),
+  })
+  .strict()
+
+const safeTimestamp = z
+  .string()
+  .max(40)
+  .datetime({ offset: true })
+  .refine((value) => Number.isFinite(Date.parse(value)))
+const safeRequestId = z
+  .string()
+  .min(1)
+  .max(128)
+  .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/)
+const safeReceiptNumber = z.string().regex(/^\d{1,64}$/)
+const safeCommandName = z.enum([
+  'OpenInvoiceWithCustomerData',
+  'OpenCreditNoteWithFreeCustomerData',
+  'SellPLUfromExtDB',
+  'CloseReceipt',
+  'CancelReceipt',
+])
+const fiscalStatuses = [
+  'Pending',
+  'InProgress',
+  'Succeeded',
+  'Failed',
+  'OutcomeUnknown',
+  'PENDING',
+  'VALIDATING',
+  'READY',
+  'IN_PROGRESS',
+  'DEVICE_OPEN_CONFIRMED',
+  'ITEMS_REGISTERED',
+  'CLOSE_PENDING',
+  'FISCALIZED',
+  'RECONCILIATION_REQUIRED',
+  'RECONCILING',
+  'WRITEBACK_PENDING',
+  'COMPLETED',
+  'FAILED',
+  'MANUAL_REVIEW_REQUIRED',
+  'BLOCKED_CAPABILITY',
+] as const
+const safeFiscalStatus = z.enum(fiscalStatuses)
+const safeTransmissionStatus = z.enum(['TRANSMISSION_PENDING', 'TRANSMISSION_CONFIRMED'])
+const safeWritebackStatus = z.enum([
+  'not_attempted',
+  'pending',
+  'in_progress',
+  'succeeded',
+  'failed',
+  'outcome_unknown',
+])
+const safeKraUrl = z
+  .string()
+  .max(2048)
+  .url()
+  .refine((value) => {
+    try {
+      const url = new URL(value)
+      const keys = [...url.searchParams.keys()]
+      return (
+        ['http:', 'https:'].includes(url.protocol) &&
+        !url.username &&
+        !url.password &&
+        !url.hash &&
+        keys.every((key) => ['invoiceNo', 'actionCode'].includes(key)) &&
+        keys.filter((key) => key === 'invoiceNo').length === 1 &&
+        keys.filter((key) => key === 'actionCode').length <= 1 &&
+        /^\d{1,64}$/.test(url.searchParams.get('invoiceNo') ?? '') &&
+        (!url.searchParams.has('actionCode') ||
+          (url.pathname === '/KRA-Portal/invoiceChk.htm' &&
+            url.searchParams.get('actionCode') === 'loadPage'))
+      )
+    } catch {
+      return false
+    }
+  })
+const safeReceiptValues = z
+  .object({
+    cuReceiptNumber: safeReceiptNumber.optional(),
+    kraQrUrl: safeKraUrl.optional(),
+    fiscalizedAt: safeTimestamp.optional(),
+  })
+  .strict()
+export const safeDocumentReconciliationSchema = receiptReconciliationSchema
+  .extend({
+    cuReceiptNumber: safeReceiptNumber.nullable(),
+    invoiceNo: safeReceiptNumber.nullable(),
+    kraUrl: safeKraUrl.nullable(),
+    reason: z.literal('Source reconciliation explanation omitted from this response.'),
+  })
+  .strict()
+const safeCommand = z.object({ command: safeCommandName }).strict()
+const safeAttempt = z
+  .object({
+    attemptNumber: z
+      .union([
+        z.number().int().min(1).max(1000),
+        z
+          .string()
+          .regex(/^\d{1,4}$/)
+          .refine((value) => Number(value) >= 1 && Number(value) <= 1000),
+      ])
+      .optional(),
+    status: safeFiscalStatus.optional(),
+    startedAt: safeTimestamp.optional(),
+    completedAt: safeTimestamp.optional(),
+    commandSequence: z.array(safeCommand).max(1000).optional(),
+  })
+  .strict()
+
+/** Strict browser DTO. It intentionally has no raw arguments, response, or error text. */
+export const provisionalFiscalizationSchema = z
+  .object({
+    requestId: safeRequestId.optional(),
+    status: safeFiscalStatus.optional(),
+    executionStatus: safeFiscalStatus.optional(),
+    deviceOutcome: safeFiscalStatus.optional(),
+    kraTransmissionStatus: safeTransmissionStatus.optional(),
+    writebackStatus: safeWritebackStatus.optional(),
+    submittedAt: safeTimestamp.optional(),
+    startedAt: safeTimestamp.optional(),
+    completedAt: safeTimestamp.optional(),
+    receiptConfirmed: z.boolean().optional(),
+    requiresManualReview: z.boolean().optional(),
+    cuReceiptNumber: safeReceiptNumber.optional(),
+    kraQrUrl: safeKraUrl.optional(),
+    fiscalizedAt: safeTimestamp.optional(),
+    reconciliation: safeDocumentReconciliationSchema.optional(),
+    snapshot: z
+      .object({
+        capturedAt: safeTimestamp.nullish(),
+        lineItems: z
+          .array(
+            z
+              .object({
+                quantity: safeSnapshotDecimal,
+                unitPrice: safeSnapshotDecimal,
+              })
+              .strict(),
+          )
+          .max(2000)
+          .optional(),
+      })
+      .strict()
+      .optional(),
+    commandSequence: z.array(safeCommand).max(1000).optional(),
+    deviceValues: safeReceiptValues.optional(),
+    writebackValues: safeReceiptValues.optional(),
+    attempts: z.array(safeAttempt).max(1000).optional(),
+  })
+  .strict()
+
+export const provisionalDocumentRowUpstreamSchema = provisionalZohoDocumentSchema.extend({
   reconciliation: receiptReconciliationSchema.nullish(),
-  snapshot: z
-    .object({
-      capturedAt: text,
-      lineItems: z
-        .array(
-          z.object({
-            name: text,
-            description: text,
-            itemId: text,
-            quantity: value,
-            unitPrice: value,
-            taxClass: text,
-            hsCode: text,
-            hsName: text,
-            exemptionNum: text,
-          }),
-        )
-        .max(2000)
-        .nullish(),
-    })
-    .nullish(),
-  commandSequence: z
-    .array(
-      z.object({
-        command: text,
-        arguments: z.record(z.string(), value).optional(),
-        response: text,
-        errorCode: text,
-        errorMessage: text,
-      }),
-    )
-    .max(1000)
-    .nullish(),
-  deviceValues: z
-    .object({
-      cuSerialNumber: text,
-      cuReceiptNumber: text,
-      kraQrUrl: text,
-      fiscalizedAt: text,
-      kraTransmissionResult: text,
-    })
-    .nullish(),
-  writebackValues: z
-    .object({
-      cuSerialNumber: text,
-      cuReceiptNumber: text,
-      kraQrUrl: text,
-      fiscalizedAt: text,
-      result: text,
-    })
-    .nullish(),
-  cuReceiptNumber: text,
-  kraQrUrl: verificationUrlText,
-  fiscalizedAt: text,
-  deviceResult: text,
-  errorCode: text,
-  errorMessage: text,
-  attempts: z.array(attempt).max(1000).nullish().catch(undefined),
+  fiscalizationRequest: provisionalFiscalizationUpstreamSchema.nullable().optional(),
 })
 export const provisionalDocumentRowSchema = provisionalZohoDocumentSchema.extend({
-  reconciliation: receiptReconciliationSchema.nullish(),
+  reconciliation: safeDocumentReconciliationSchema.nullish(),
   fiscalizationRequest: provisionalFiscalizationSchema.nullable().optional(),
 })
 export type ProvisionalDocument = z.infer<typeof provisionalZohoDocumentSchema>
 export type ProvisionalDocumentRow = z.infer<typeof provisionalDocumentRowSchema>
+export type ProvisionalDocumentRowUpstream = z.infer<typeof provisionalDocumentRowUpstreamSchema>
 export type ProvisionalFiscalization = z.infer<typeof provisionalFiscalizationSchema>
+export type ProvisionalFiscalizationUpstream = z.infer<
+  typeof provisionalFiscalizationUpstreamSchema
+>
 
 export function documentNumber(document: ProvisionalDocument, kind: 'invoice' | 'credit_note') {
   return kind === 'invoice' ? document.invoice_number : document.creditnote_number

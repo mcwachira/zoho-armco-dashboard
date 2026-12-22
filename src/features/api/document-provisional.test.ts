@@ -11,6 +11,7 @@ import {
   documentDate,
   documentNumber,
   provisionalFiscalizationSchema,
+  provisionalFiscalizationUpstreamSchema,
   provisionalZohoDocumentSchema,
   zohoId,
 } from './document-provisional'
@@ -210,7 +211,7 @@ describe('synthetic provisional document projection, not verified middleware DTO
   })
 
   it('does not coerce numerical receipt identifiers into strings', () => {
-    const fiscal = provisionalFiscalizationSchema.parse({
+    const fiscal = provisionalFiscalizationUpstreamSchema.parse({
       cuReceiptNumber: 42,
       deviceValues: { cuReceiptNumber: 42 },
       writebackValues: { cuReceiptNumber: '00042' },
@@ -218,6 +219,96 @@ describe('synthetic provisional document projection, not verified middleware DTO
     expect(fiscal.cuReceiptNumber).toBeUndefined()
     expect(fiscal.deviceValues?.cuReceiptNumber).toBeUndefined()
     expect(fiscal.writebackValues?.cuReceiptNumber).toBe('00042')
+  })
+
+  it('accepts bounded raw command evidence only at the upstream BFF boundary', () => {
+    const raw = provisionalFiscalizationUpstreamSchema.parse({
+      status: 'Succeeded',
+      commandSequence: [
+        {
+          command: 'CloseReceipt',
+          arguments: { opaque: 'SYNTHETIC_UNKNOWN_SECRET_4ad9' },
+          response: 'SYNTHETIC_RAW_DEVICE_RESPONSE_84f1',
+          errorMessage: 'SYNTHETIC_EXCEPTION_TEXT_3c50',
+        },
+      ],
+    })
+    expect(raw.commandSequence?.[0]?.arguments?.opaque).toBe('SYNTHETIC_UNKNOWN_SECRET_4ad9')
+    expect(provisionalFiscalizationSchema.safeParse(raw).success).toBe(false)
+    expect(
+      provisionalFiscalizationSchema.safeParse({
+        status: 'SYNTHETIC_UNKNOWN_SECRET_4ad9',
+      }).success,
+    ).toBe(false)
+  })
+
+  it('accepts only the strict projected command and receipt evidence contract in the browser', () => {
+    const fiscal = provisionalFiscalizationSchema.parse({
+      requestId: 'synthetic-invoice-request',
+      status: 'Succeeded',
+      executionStatus: 'Succeeded',
+      receiptConfirmed: true,
+      cuReceiptNumber: '0110162170000105405',
+      kraQrUrl:
+        'https://itax.kra.go.ke/KRA-Portal/invoiceChk.htm?actionCode=loadPage&invoiceNo=0110162170000105405',
+      commandSequence: [{ command: 'CloseReceipt' }],
+      attempts: [
+        {
+          attemptNumber: '7',
+          status: 'Failed',
+          startedAt: '2026-11-10T10:29:00Z',
+          commandSequence: [{ command: 'SellPLUfromExtDB' }],
+        },
+      ],
+      deviceValues: { cuReceiptNumber: '0110162170000105405' },
+    })
+    expect(fiscal.commandSequence).toEqual([{ command: 'CloseReceipt' }])
+    expect(fiscal.attempts?.[0]?.attemptNumber).toBe('7')
+    expect(
+      provisionalFiscalizationSchema.safeParse({
+        commandSequence: [
+          { command: 'CloseReceipt', arguments: { opaque: 'SYNTHETIC_RANDOM_SECRET' } },
+        ],
+      }).success,
+    ).toBe(false)
+    expect(
+      provisionalFiscalizationSchema.safeParse({
+        commandSequence: [{ command: 'CloseReceipt', response: 'opaque response' }],
+      }).success,
+    ).toBe(false)
+    expect(
+      provisionalFiscalizationSchema.safeParse({
+        commandSequence: [{ command: 'CloseReceipt', errorMessage: 'opaque exception' }],
+      }).success,
+    ).toBe(false)
+    expect(
+      provisionalFiscalizationSchema.safeParse({ deviceValues: { cuSerialNumber: 'opaque' } })
+        .success,
+    ).toBe(false)
+    expect(
+      provisionalFiscalizationSchema.safeParse({
+        deviceValues: { cuReceiptNumber: 'SYNTHETIC_RANDOM_SECRET' },
+      }).success,
+    ).toBe(false)
+    expect(
+      provisionalFiscalizationSchema.safeParse({ cuReceiptNumber: '90071992547409931234' }).success,
+    ).toBe(true)
+    expect(
+      provisionalFiscalizationSchema.safeParse({
+        kraQrUrl: 'https://user:password@example.test/?invoiceNo=001',
+      }).success,
+    ).toBe(false)
+    expect(
+      provisionalFiscalizationSchema.safeParse({
+        kraQrUrl: 'https://example.test/?invoiceNo=001&access=opaque-sentinel',
+      }).success,
+    ).toBe(false)
+    expect(
+      provisionalFiscalizationSchema.safeParse({
+        kraQrUrl:
+          'https://itax.kra.go.ke/KRA-Portal/invoiceChk.htm?actionCode=loadPage&actionCode=loadPage&invoiceNo=001',
+      }).success,
+    ).toBe(false)
   })
 
   it('formats a supplied large decimal string without rounding or deriving tax', () => {
@@ -228,6 +319,26 @@ describe('synthetic provisional document projection, not verified middleware DTO
 })
 
 describe('user-provided Zoho examples inside the existing dashboard envelopes', () => {
+  it('accepts only field-shaped numeric values in browser-visible fiscalization snapshots', () => {
+    expect(
+      provisionalFiscalizationSchema.safeParse({
+        snapshot: { lineItems: [{ quantity: '2', unitPrice: '50.00' }] },
+      }).success,
+    ).toBe(true)
+    expect(
+      provisionalFiscalizationSchema.safeParse({
+        snapshot: {
+          lineItems: [
+            {
+              quantity: 'SYNTHETIC-OPAQUE-QUANTITY-CREDENTIAL',
+              unitPrice: 'SYNTHETIC-OPAQUE-PRICE-CREDENTIAL',
+            },
+          ],
+        },
+      }).success,
+    ).toBe(false)
+  })
+
   // Only provider fields are evidenced by the samples. These explicit dashboard
   // wrappers test our projection, not a captured or authenticated middleware join.
   it.each([

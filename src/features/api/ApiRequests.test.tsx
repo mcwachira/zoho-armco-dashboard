@@ -1,9 +1,11 @@
 ﻿// @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { phase2bWireFixtures as fixtures } from './__fixtures__/phase-2b-dashboard-diagnostics'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ModuleKind, ScriptTarget, transpileModule } from 'typescript'
 import { MemoryRouter } from 'react-router-dom'
 import {
   mockInvoices,
@@ -12,9 +14,27 @@ import {
   mockCreditNoteDetails,
 } from './mock-api-fixtures'
 import { creditNoteDocumentFixture, invoiceDocumentFixture } from './__fixtures__/document-fixtures'
+import {
+  projectCreditNoteRequestDetail,
+  projectCreditNoteListPage,
+  projectInvoiceRequestDetail,
+  projectInvoiceListPage,
+} from '../../../api/_lib/request-detail-evidence-projection'
+import {
+  dashboardCreditNoteDetailBrowserSchema,
+  dashboardInvoiceDetailBrowserSchema,
+  dashboardCreditNotePageBrowserSchema,
+  dashboardInvoicePageBrowserSchema,
+} from './schemas'
 
 vi.mock('@/lib/auth/AuthProvider', () => ({ useAuth: () => ({ user: { role: 'admin' } }) }))
 
+let ApiRequestsComponent: typeof import('./ApiRequests').ApiRequests | undefined
+beforeEach(async () => {
+  vi.stubEnv('DEV', false)
+  vi.stubEnv('VITE_DATA_MODE', 'api')
+  ApiRequestsComponent = (await import('./ApiRequests')).ApiRequests
+})
 afterEach(() => {
   cleanup()
   vi.unstubAllEnvs()
@@ -22,6 +42,41 @@ afterEach(() => {
   vi.resetModules()
 })
 function json(value: unknown, status = 200) {
+  if (status === 200 && value && typeof value === 'object' && 'request' in value) {
+    const request = (value as { request?: { documentType?: unknown } }).request
+    if (request?.documentType === 'invoice') {
+      if (!dashboardInvoiceDetailBrowserSchema.safeParse(value).success) {
+        const projected = projectInvoiceRequestDetail(value)
+        if (dashboardInvoiceDetailBrowserSchema.safeParse(projected).success) value = projected
+      }
+    } else if (request?.documentType === 'credit_note') {
+      if (!dashboardCreditNoteDetailBrowserSchema.safeParse(value).success) {
+        const projected = projectCreditNoteRequestDetail(value)
+        if (dashboardCreditNoteDetailBrowserSchema.safeParse(projected).success) value = projected
+      }
+    }
+  }
+  if (
+    status === 200 &&
+    value &&
+    typeof value === 'object' &&
+    'items' in value &&
+    Array.isArray((value as { items?: unknown }).items)
+  ) {
+    const items = (value as { items: Array<{ documentType?: unknown }> }).items
+    const kind = items[0]?.documentType
+    if (kind === 'invoice') {
+      if (!dashboardInvoicePageBrowserSchema.safeParse(value).success) {
+        const projected = projectInvoiceListPage(value)
+        if (dashboardInvoicePageBrowserSchema.safeParse(projected).success) value = projected
+      }
+    } else if (kind === 'credit_note') {
+      if (!dashboardCreditNotePageBrowserSchema.safeParse(value).success) {
+        const projected = projectCreditNoteListPage(value)
+        if (dashboardCreditNotePageBrowserSchema.safeParse(projected).success) value = projected
+      }
+    }
+  }
   return new Response(JSON.stringify(value), {
     status,
     headers: { 'Content-Type': 'application/json' },
@@ -31,7 +86,7 @@ async function mount(fetch: ReturnType<typeof vi.fn>, route = '/requests') {
   vi.stubEnv('DEV', false)
   vi.stubEnv('VITE_DATA_MODE', 'api')
   vi.stubGlobal('fetch', fetch)
-  const { ApiRequests } = await import('./ApiRequests')
+  if (!ApiRequestsComponent) throw new Error('ApiRequests was not initialized in test setup')
   render(
     <QueryClientProvider
       client={
@@ -39,7 +94,7 @@ async function mount(fetch: ReturnType<typeof vi.fn>, route = '/requests') {
       }
     >
       <MemoryRouter initialEntries={[route]}>
-        <ApiRequests />
+        <ApiRequestsComponent />
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -90,6 +145,27 @@ function requestFetch(total = 1) {
 }
 
 describe('documented fiscalization request history', () => {
+  it('keeps the request identifier accessible and lets a focused history region scroll by keyboard', async () => {
+    await mount(requestFetch(3), '/requests?kind=invoice')
+    const region = await screen.findByRole('region', { name: 'Request history' })
+    Object.defineProperty(region, 'clientWidth', { configurable: true, value: 320 })
+    Object.defineProperty(region, 'scrollWidth', { configurable: true, value: 1200 })
+    region.focus()
+
+    fireEvent.keyDown(region, { key: 'ArrowRight' })
+    expect(region.scrollLeft).toBe(256)
+
+    const requestButton = screen.getByRole('button', { name: 'demo-invoice-1001' })
+    requestButton.focus()
+    fireEvent.keyDown(requestButton, { key: 'ArrowRight' })
+    expect(region.scrollLeft).toBe(256)
+    expect(requestButton).toHaveTextContent('demo-invoice-1001')
+    expect(requestButton).toHaveAttribute('title', 'demo-invoice-1001')
+
+    fireEvent.keyDown(region, { key: 'ArrowLeft' })
+    expect(region.scrollLeft).toBe(0)
+  })
+
   it.each(['invoice', 'credit_note'] as const)(
     'shows a visible Books link on the %s request row when the source ID is present',
     async (kind) => {
@@ -165,7 +241,9 @@ describe('documented fiscalization request history', () => {
       },
     }
     const fetch = vi.fn(async (path: string) =>
-      path.startsWith('/api/dashboard/invoice?') ? json({ request }) : fallback(path),
+      path.startsWith('/api/dashboard/invoice?')
+        ? json(projectInvoiceRequestDetail({ request }))
+        : fallback(path),
     )
 
     await mount(fetch, `/requests?id=${encodeURIComponent(request.requestId)}`)
@@ -178,8 +256,9 @@ describe('documented fiscalization request history', () => {
     expect(within(dialog).getByText('Snapshot present').nextElementSibling).toHaveTextContent('Yes')
     expect(within(dialog).getByText('Snapshot valid').nextElementSibling).toHaveTextContent('Yes')
     expect(within(dialog).getByText('Snapshot ID').nextElementSibling).toHaveTextContent(
-      request.snapshot.snapshotId,
+      'Unavailable',
     )
+    expect(within(dialog).queryByText(request.snapshot.snapshotId)).not.toBeInTheDocument()
     expect(
       within(dialog).getByRole('button', { name: new RegExp(request.requestId) }),
     ).toBeInTheDocument()
@@ -495,7 +574,10 @@ describe('documented fiscalization request history', () => {
     await mount(fetch, `/requests?id=${mockInvoices[0].requestId}`)
     const dialog = await screen.findByRole('dialog')
     expect(await within(dialog).findByText('poll attempt 2')).toBeInTheDocument()
-    expect(within(dialog).getByText('READ_TIMEOUT')).toBeInTheDocument()
+    expect(within(dialog).queryByText('READ_TIMEOUT')).not.toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Additional attempt detail').nextElementSibling,
+    ).toHaveTextContent('Omitted from this response.')
     expect(
       within(dialog)
         .getAllByText('Retry count')
@@ -568,7 +650,7 @@ describe('invoice and credit-note processing error visibility', () => {
       const invoice = mockInvoiceDetails[mockInvoices[0].requestId]!.request
       const credit = mockCreditNoteDetails[mockCreditNotes[1].requestId]!.request
       const source = kind === 'invoice' ? invoice : credit
-      const stage = kind === 'invoice' ? 'close_receipt' : 'close_credit_note'
+      const stage = kind === 'invoice' ? 'device' : 'CREDIT_NOTE_LINE'
       const code = kind === 'invoice' ? 'G03_TIMEOUT' : 'G03_COMMAND_REJECTED'
       const message = 'The recorded device operation did not provide a confirmed result.'
       const attempt =
@@ -576,14 +658,14 @@ describe('invoice and credit-note processing error visibility', () => {
           ? {
               ...invoice.attempts[0]!,
               stage,
-              outcome: 'OutcomeUnknown',
+              outcome: 'outcome_unknown',
               errorCode: code,
               errorMessage: message,
             }
           : {
               ...credit.attempts[0]!,
               stage,
-              status: 'RECONCILIATION_REQUIRED',
+              status: 'OUTCOME_UNKNOWN',
               errorCategory: code,
               errorDetails: message,
               deviceEvidence: [],
@@ -625,8 +707,11 @@ describe('invoice and credit-note processing error visibility', () => {
       expect(within(diagnostics).getByText(source.documentNumber!)).toBeInTheDocument()
       expect(within(diagnostics).getByText(source.requestId)).toBeInTheDocument()
       expect(within(diagnostics).getByText(stage)).toBeInTheDocument()
-      expect(within(diagnostics).getByText(code)).toBeInTheDocument()
-      expect(within(diagnostics).getByText(message)).toBeInTheDocument()
+      expect(within(diagnostics).queryByText(code)).not.toBeInTheDocument()
+      expect(within(diagnostics).queryByText(message)).not.toBeInTheDocument()
+      expect(
+        within(diagnostics).getByText('Technical error detail').nextElementSibling,
+      ).toHaveTextContent('Omitted from this response.')
       expect(within(diagnostics).getByText('Device contact').nextElementSibling).toHaveTextContent(
         'Not established by this API response; an attempt alone does not prove contact',
       )
@@ -636,7 +721,9 @@ describe('invoice and credit-note processing error visibility', () => {
       expect(
         within(diagnostics).getByText('Zoho writeback state').nextElementSibling,
       ).toHaveTextContent('failed')
-      expect(within(diagnostics).getByText('ZOHO_UPDATE_REJECTED')).toBeInTheDocument()
+      expect(
+        within(diagnostics).getByText('Zoho writeback error').nextElementSibling,
+      ).toHaveTextContent('Omitted from this response.')
       expect(diagnostics).toHaveTextContent('whether the G03 currently has an open receipt')
       expect(within(dialog).getByRole('button', { name: 'Reconcile' })).toBeEnabled()
       expect(fetch.mock.calls.every(([path]) => path.startsWith('/api/dashboard/'))).toBe(true)
@@ -674,8 +761,13 @@ describe('invoice and credit-note processing error visibility', () => {
     expect(
       within(diagnostics).getByText('Recorded attempt outcome').nextElementSibling,
     ).toHaveTextContent('Not reported')
-    expect(within(diagnostics).getByText('VALIDATION_REJECTED')).toBeInTheDocument()
-    expect(within(diagnostics).getByText('The document failed validation.')).toBeInTheDocument()
+    expect(within(diagnostics).queryByText('VALIDATION_REJECTED')).not.toBeInTheDocument()
+    expect(
+      within(diagnostics).queryByText('The document failed validation.'),
+    ).not.toBeInTheDocument()
+    expect(
+      within(diagnostics).getByText('Technical error detail').nextElementSibling,
+    ).toHaveTextContent('Omitted from this response.')
     expect(within(diagnostics).getByText('Device contact').nextElementSibling).toHaveTextContent(
       'Not established',
     )
@@ -713,7 +805,139 @@ describe('invoice and credit-note processing error visibility', () => {
     expect(
       within(diagnostics).getByText('Zoho writeback state').nextElementSibling,
     ).toHaveTextContent('failed')
-    expect(within(diagnostics).getByText('ZOHO_UPDATE_REJECTED')).toBeInTheDocument()
+    expect(
+      within(diagnostics).getByText('Zoho writeback error').nextElementSibling,
+    ).toHaveTextContent('Omitted from this response.')
     expect(screen.queryByText('Receipt state: OPEN')).not.toBeInTheDocument()
+  })
+})
+
+describe('Phase 2B request and attempt projections', () => {
+  async function showDetail({
+    request,
+  }: {
+    request: { documentType: 'invoice' | 'credit_note'; requestId: string }
+  }) {
+    const fallback = requestFetch()
+    const path = request.documentType === 'invoice' ? '/invoice?' : '/credit-note?'
+    const fetch = vi.fn(async (url: string) =>
+      url.includes(path) ? json({ request }) : fallback(url),
+    )
+    await mount(fetch, `/requests?kind=${request.documentType}&id=${request.requestId}`)
+    return screen.findByRole('region', { name: 'Processing diagnostics' })
+  }
+
+  it('renders the untouched authoritative invoice source snapshot and empty timeline', async () => {
+    const fixturePath =
+      '/home/mcwachira/Projects/zoho-armco-handoff/phase-2e/phase-2b-dashboard-diagnostics.ts'
+    const filesystem = (
+      globalThis as unknown as {
+        process: { getBuiltinModule(specifier: string): Record<string, unknown> }
+      }
+    ).process.getBuiltinModule('node:fs/promises')
+    const source = await (
+      filesystem['readFile'] as (path: string, encoding: string) => Promise<string>
+    )(fixturePath, 'utf8')
+    const javascript = transpileModule(source, {
+      compilerOptions: { module: ModuleKind.ES2022, target: ScriptTarget.ES2022 },
+    }).outputText
+    const encoded = btoa(
+      Array.from(new TextEncoder().encode(javascript), (byte) => String.fromCharCode(byte)).join(
+        '',
+      ),
+    )
+    const moduleUrl = `data:text/javascript;base64,${encoded}`
+    const authoritative = (await import(/* @vite-ignore */ moduleUrl)) as {
+      phase2bWireFixtures: typeof fixtures
+    }
+    const detail = authoritative.phase2bWireFixtures.legacyInvoiceDetail
+    await showDetail(detail)
+    const drawer = screen.getByRole('dialog')
+    expect(
+      within(drawer).getByRole('region', { name: 'Invoice snapshot lines' }),
+    ).toBeInTheDocument()
+    const invoiceSnapshot = within(drawer)
+      .getByRole('heading', { name: 'Zoho invoice source snapshot' })
+      .closest('section')!
+    expect(
+      within(invoiceSnapshot).getByText('Invoice number').nextElementSibling,
+    ).toHaveTextContent('Unavailable')
+    expect(within(drawer).getByText('Affected document').nextElementSibling).toHaveTextContent(
+      'INV-SYNTHETIC-001',
+    )
+    const invoiceLines = within(invoiceSnapshot).getByRole('table', {
+      name: 'Invoice snapshot lines',
+    })
+    expect(within(invoiceLines).getAllByText('100.00')).toHaveLength(2)
+    expect(within(invoiceSnapshot).getByText('16.00')).toBeInTheDocument()
+    expect(within(invoiceSnapshot).getByText('116.00')).toBeInTheDocument()
+    expect(
+      within(drawer).getByText('No timeline events were included in this response.'),
+    ).toBeInTheDocument()
+  })
+
+  it.each([
+    fixtures.successfulExecutionAfterEarlierFailure,
+    fixtures.successfulCreditNoteAfterEarlierFailure,
+  ])(
+    'keeps prior failure evidence out of the successful $request.documentType summary',
+    async (detail) => {
+      const current = await showDetail(detail)
+      expect(current).not.toHaveTextContent(/device_rejection_40|underlying cause is unknown/)
+      expect(screen.getByRole('region', { name: 'Attempt 1 diagnostic' })).toHaveTextContent(
+        'Device rejection',
+      )
+      expect(screen.queryByRole('region', { name: 'Attempt 2 diagnostic' })).toBeNull()
+      expect(screen.getByRole('link', { name: 'View logs' }).getAttribute('href')).toContain(
+        'logRequestId=' + detail.request.requestId,
+      )
+    },
+  )
+
+  it('separates confirmed fiscal issuance and failed writeback', async () => {
+    const current = await showDetail(fixtures.confirmedFiscalizationFailedWriteback)
+    const diagnostic = within(current).getByRole('region', { name: 'Request diagnostic' })
+    expect(
+      within(diagnostic).getByText('Fiscal receipt outcome').nextElementSibling,
+    ).toHaveTextContent('Confirmed')
+    expect(within(diagnostic).getByText('Writeback state').nextElementSibling).toHaveTextContent(
+      'failed',
+    )
+    expect(diagnostic).toHaveTextContent('do not repeat physical fiscalization')
+  })
+
+  it('keeps uncertainty and reconciliation separate from the recorded rejection', async () => {
+    const current = await showDetail(fixtures.uncertainFiscalOutcome)
+    const diagnostic = within(current).getByRole('region', { name: 'Request diagnostic' })
+    expect(diagnostic).toHaveTextContent('Uncertain')
+    expect(diagnostic).toHaveTextContent('PENDING')
+    expect(current).toHaveTextContent('Unrestricted diagnostic text is omitted from this response.')
+    expect(current).not.toHaveTextContent('Synthetic command response.')
+  })
+
+  it('keeps distinct historical diagnostics in wire order with the original errors', async () => {
+    await showDetail(fixtures.multipleIndependentHistoricalFailures)
+    const history = screen.getAllByRole('region', { name: /Attempt \d+ diagnostic/ })
+    expect(history).toHaveLength(2)
+    expect(history[0]).toHaveTextContent('Item registration')
+    expect(history[1]).toHaveTextContent('Receipt opening')
+    expect(
+      screen.getAllByText(/Unrestricted diagnostic text is omitted/).length,
+    ).toBeGreaterThanOrEqual(2)
+    expect(screen.queryByText('Synthetic command response.')).not.toBeInTheDocument()
+  })
+
+  it('isolates malformed and null projections without losing request or attempt details', async () => {
+    const { request } = fixtures.explicitNullDiagnostic
+    const detail = {
+      request: { ...request, failureDiagnostic: { evidence: { nested: { field: 'private' } } } },
+    }
+    const current = await showDetail(detail)
+    expect(current).toHaveTextContent('Request diagnostic unavailable.')
+    expect(screen.getByText('Attempt 1 diagnostic unavailable.')).toBeInTheDocument()
+    expect(current).toHaveTextContent('Technical error detail')
+    expect(current).not.toHaveTextContent('Synthetic recorded device response.')
+    expect(screen.queryByText('Synthetic G03 rejection.')).not.toBeInTheDocument()
+    expect(screen.queryByText(/private/)).toBeNull()
   })
 })

@@ -166,7 +166,6 @@ export function ApiDocuments({
     <>
       <div className="page-heading api-page-heading">
         <div>
-          <span className="eyebrow">ZOHO BOOKS DOCUMENTS</span>
           <h1>
             {reconciliation ? 'CU/KRA Reconciliation' : `${title} ${id ? 'detail' : 'register'}`}
           </h1>
@@ -248,7 +247,7 @@ export function ApiDocuments({
                 ))}
               </select>
             </label>
-            <button className="button secondary" type="submit">
+            <button className="button primary" type="submit">
               <Search size={14} /> Search
             </button>
             <button
@@ -673,11 +672,7 @@ function FiscalizationEvidence({
         </div>
         <div>
           <dt>Transmission status</dt>
-          <dd>{summary.kraTransmissionStatus ?? values?.kraTransmissionResult ?? 'Unavailable'}</dd>
-        </div>
-        <div>
-          <dt>CU serial number</dt>
-          <dd>{values?.cuSerialNumber ?? summary.cuSerialNumber ?? 'Unavailable'}</dd>
+          <dd>{summary.kraTransmissionStatus ?? 'Unavailable'}</dd>
         </div>
         <div>
           <dt>CU receipt number</dt>
@@ -697,7 +692,7 @@ function FiscalizationEvidence({
                 Open device verification URL
               </a>
             ) : (
-              (values?.kraQrUrl ?? summary.kraQrUrl ?? 'Unavailable')
+              'Unavailable'
             )}
           </dd>
         </div>
@@ -706,11 +701,10 @@ function FiscalizationEvidence({
           <dd>{summary.attempts?.length ?? 'Unavailable'}</dd>
         </div>
         <div>
-          <dt>Last error</dt>
-          <dd>
-            {summary.errorCode || summary.errorMessage
-              ? [summary.errorCode, summary.errorMessage].filter(Boolean).join(': ')
-              : 'Unavailable'}
+          <dt>Technical payload details</dt>
+          <dd className="document-muted">
+            Raw device payloads are excluded from Dashboard responses to protect sensitive
+            information.
           </dd>
         </div>
         <div>
