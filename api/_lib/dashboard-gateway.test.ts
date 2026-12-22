@@ -2,11 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import type { GatewayDependencies } from './dashboard-gateway'
 import { handleDashboardRequest } from './dashboard-gateway'
 import type { DashboardSession } from './auth'
-import {
-  mockInvoiceDetails,
-  mockOverview,
-  mockServiceHealth,
-} from '../../src/features/api/mock-api-fixtures'
+import { mockOverview, mockServiceHealth } from '../../src/features/api/mock-api-fixtures'
+import { phase2bWireFixtures } from '../../src/features/api/__fixtures__/phase-2b-dashboard-diagnostics'
 
 function responseMock() {
   const headers: Record<string, string> = {}
@@ -154,8 +151,8 @@ describe('read-only Vercel dashboard gateway', () => {
   })
 
   it('logs the unexpected snapshot field rule without exposing property names or values', async () => {
-    const fiscalizationRequestId = Object.keys(mockInvoiceDetails)[0]!
-    const payload = structuredClone(mockInvoiceDetails[fiscalizationRequestId]!)
+    const payload = structuredClone(phase2bWireFixtures.legacyInvoiceDetail)
+    const fiscalizationRequestId = payload.request.requestId
     Object.assign(payload.request.snapshot, {
       unexpectedProperty: { customerName: 'private-customer', invoiceNumber: 'private-invoice' },
       nullableProperty: null,

@@ -9,6 +9,17 @@ import {
   mockManualReview,
   mockManualReviewCase,
 } from '../../src/features/api/mock-api-fixtures'
+import {
+  adversarialMalformedOptionalEvidenceIncident,
+  enrichedInvoiceFailureIncident,
+  malformedOptionalEvidenceIncident,
+  sensitiveIncidentSentinels,
+} from '../../src/features/api/__fixtures__/phase-3a-operational-incidents.dashboard'
+import { phase2bWireFixtures } from '../../src/features/api/__fixtures__/phase-2b-dashboard-diagnostics'
+import {
+  projectCreditNoteRequestDetail,
+  projectInvoiceRequestDetail,
+} from './request-detail-evidence-projection'
 
 const token = 'fixture-only-dashboard-service-credential'
 const env = {
@@ -16,7 +27,13 @@ const env = {
   DASHBOARD_UPSTREAM_TOKEN: token,
 }
 
-async function invoke(path: string, payload: unknown = {}, method = 'GET', upstreamStatus = 200) {
+async function invoke(
+  path: string,
+  payload: unknown = {},
+  method = 'GET',
+  upstreamStatus = 200,
+  role: 'admin' | 'operator' | 'viewer' | null = 'viewer',
+) {
   const fetch = vi
     .fn()
     .mockResolvedValue(new Response(JSON.stringify(payload), { status: upstreamStatus }))
@@ -39,11 +56,17 @@ async function invoke(path: string, payload: unknown = {}, method = 'GET', upstr
   const dependencies: GatewayDependencies = {
     env,
     fetch,
-    authorize: () => ({
-      email: 'viewer@example.test',
-      role: 'viewer',
-      expiresAt: Date.now() + 60000,
-    }),
+    authorize: (_request, response) => {
+      if (role === null) {
+        response.status(401).json({ error: { code: 'UNAUTHENTICATED' } })
+        return null
+      }
+      return {
+        email: `${role}@example.test`,
+        role,
+        expiresAt: Date.now() + 60000,
+      }
+    },
   }
   await handleDashboardRequest(
     { url: path, method, headers: { cookie: 'browser-cookie-not-forwarded' } },
@@ -69,6 +92,7 @@ describe('read-only gateway contract boundary', () => {
       '/documents/invoices',
       '/documents/invoices/{id}',
       '/events',
+      '/fiscalization-queue',
       '/invoices',
       '/invoices/{id}',
       '/logs',
@@ -101,6 +125,123 @@ describe('read-only gateway contract boundary', () => {
     const mutation = await invoke(path, {}, 'POST')
     expect(mutation.status).toBe(405)
     expect(mutation.fetch).not.toHaveBeenCalled()
+  })
+
+  it.each(['admin', 'operator', 'viewer'] as const)(
+    'allows the existing %s role to read incident history without mutation authority',
+    async (role) => {
+      const path = '/api/dashboard/operational-incidents?page=1&pageSize=8'
+      const page = { page: 1, pageSize: 8, total: 0, items: [] }
+      const read = await invoke(path, page, 'GET', 200, role)
+      expect(read.status).toBe(200)
+      expect(read.body).toEqual(page)
+      expect(read.fetch).toHaveBeenCalledOnce()
+
+      const mutation = await invoke(path, page, 'POST', 200, role)
+      expect(mutation.status).toBe(405)
+      expect(mutation.fetch).not.toHaveBeenCalled()
+    },
+  )
+
+  it('preserves the established unauthenticated response and never forwards the incident request', async () => {
+    const result = await invoke(
+      '/api/dashboard/operational-incidents?page=1&pageSize=8',
+      { page: 1, pageSize: 8, total: 0, items: [] },
+      'GET',
+      200,
+      null,
+    )
+    expect(result.status).toBe(401)
+    expect(result.body).toEqual({ error: { code: 'UNAUTHENTICATED' } })
+    expect(result.fetch).not.toHaveBeenCalled()
+  })
+
+  it('validates enriched incidents and projects malformed optional evidence before serialization', async () => {
+    const enriched = await invoke('/api/dashboard/operational-incidents?page=1&pageSize=8', {
+      page: 1,
+      pageSize: 8,
+      total: 1,
+      items: [enrichedInvoiceFailureIncident],
+    })
+    expect(enriched.status).toBe(200)
+    expect(enriched.body).toMatchObject({
+      items: [
+        {
+          id: 'incident-fixture-1',
+          diagnosticEvidence: { version: 1, documentType: 'invoice' },
+        },
+      ],
+    })
+
+    const malformed = await invoke('/api/dashboard/operational-incidents?page=1&pageSize=8', {
+      page: 1,
+      pageSize: 8,
+      total: 1,
+      items: [malformedOptionalEvidenceIncident],
+    })
+    expect(malformed.status).toBe(200)
+    expect(malformed.body).toMatchObject({
+      items: [
+        {
+          id: malformedOptionalEvidenceIncident.id,
+          document: { requestId: 'request-fixture-1' },
+          errorMessage:
+            'Technical detail is unavailable for this historical incident; the underlying cause is not established.',
+        },
+      ],
+    })
+    const serialized = JSON.stringify(malformed.body)
+    expect(serialized).not.toContain('UNSAFE-OPAQUE-HISTORIC-ERROR-SENTINEL')
+    expect(serialized).not.toContain('MICAH-UMBER-HELIUM-unfamiliar-credential-83fd')
+
+    const adversarialMalformed = await invoke(
+      '/api/dashboard/operational-incidents?page=1&pageSize=8',
+      {
+        page: 1,
+        pageSize: 8,
+        total: 1,
+        items: [adversarialMalformedOptionalEvidenceIncident],
+      },
+    )
+    expect(adversarialMalformed.status).toBe(200)
+    expect(JSON.stringify(adversarialMalformed.body)).not.toContain(
+      'UNSAFE-OPAQUE-HISTORIC-ERROR-SENTINEL',
+    )
+    expect(JSON.stringify(adversarialMalformed.body)).not.toContain(
+      'MICAH-UMBER-HELIUM-unfamiliar-credential-83fd',
+    )
+
+    const configuredSecret = await invoke(
+      '/api/dashboard/operational-incidents?page=1&pageSize=8',
+      {
+        page: 1,
+        pageSize: 8,
+        total: 1,
+        items: [
+          {
+            ...malformedOptionalEvidenceIncident,
+            diagnosticEvidence: { auth: token },
+          },
+        ],
+      },
+    )
+    expect(configuredSecret.status).toBe(502)
+    expect(JSON.stringify(configuredSecret.body)).not.toContain(token)
+    for (const sentinel of Object.values(sensitiveIncidentSentinels)) {
+      const result = await invoke('/api/dashboard/operational-incidents?page=1&pageSize=8', {
+        page: 1,
+        pageSize: 8,
+        total: 1,
+        items: [
+          {
+            ...malformedOptionalEvidenceIncident,
+            diagnosticEvidence: { unknownNested: { value: sentinel } },
+          },
+        ],
+      })
+      expect(result.status).toBe(200)
+      expect(JSON.stringify(result.body)).not.toContain(sentinel)
+    }
   })
 
   it('preserves the existing requests alias without adding a gateway route', async () => {
@@ -313,11 +454,11 @@ describe('read-only gateway contract boundary', () => {
   })
 
   it('forwards invoice detail using the fiscalization request ID and validates the response identity', async () => {
-    const payload = Object.values(mockInvoiceDetails)[0]!
+    const payload = phase2bWireFixtures.legacyInvoiceDetail
     const id = payload.request.requestId
     const result = await invoke(`/api/dashboard/invoice?id=${encodeURIComponent(id)}`, payload)
     expect(result.status).toBe(200)
-    expect(result.body).toEqual(payload)
+    expect(result.body).toEqual(projectInvoiceRequestDetail(payload))
     expect(result.fetch.mock.calls[0]![0].pathname).toBe(`/api/dashboard/invoices/${id}`)
     expect(result.fetch.mock.calls[0]![1].method).toBe('GET')
     expect(result.fetch.mock.calls[0]![1].headers.Authorization).toBe(`Bearer ${token}`)
@@ -340,18 +481,30 @@ describe('read-only gateway contract boundary', () => {
   })
 
   it.each([
-    ['invoice', '/invoices/{id}', 'dashboardInvoiceDetailSchema', mockInvoiceDetails],
-    ['credit-note', '/credit-notes/{id}', 'dashboardCreditNoteDetailSchema', mockCreditNoteDetails],
+    [
+      'invoice',
+      '/invoices/{id}',
+      'dashboardInvoiceDetailSchema',
+      { source: phase2bWireFixtures.legacyInvoiceDetail },
+      projectInvoiceRequestDetail,
+    ],
+    [
+      'credit-note',
+      '/credit-notes/{id}',
+      'dashboardCreditNoteDetailSchema',
+      { source: phase2bWireFixtures.legacyCreditNoteDetail },
+      projectCreditNoteRequestDetail,
+    ],
   ] as const)(
     'rejects malformed %s detail and logs sanitized field diagnostics server-side',
-    async (resource, gatewayRoute, validator, fixtures) => {
-      const { request } = Object.values(fixtures)[0]!
+    async (resource, gatewayRoute, validator, fixtures, project) => {
+      const { request } = fixtures.source
       const route = `/api/dashboard/${resource}?id=${encodeURIComponent(request.requestId)}`
       const diagnostic = vi.spyOn(console, 'error').mockImplementation(() => undefined)
       try {
-        const matched = await invoke(route, { request })
+        const matched = await invoke(route, fixtures.source)
         expect(matched.status).toBe(200)
-        expect(matched.body).toEqual({ request })
+        expect(matched.body).toEqual(project(fixtures.source))
         const malformed = await invoke(route, {
           request: { ...request, attemptCount: 'not-a-persisted-count' },
         })

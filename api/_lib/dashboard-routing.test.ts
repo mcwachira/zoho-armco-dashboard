@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApiRequest, ApiResponse } from './dashboard-gateway'
 import { mockOverview, mockServiceHealth } from '../../src/features/api/mock-api-fixtures'
+import type { DashboardLogEntry } from '../../src/features/api/log-contracts'
 
 import { gatewayLog, middlewareLog } from '../../src/features/api/__fixtures__/operational-logs'
 
@@ -46,6 +47,44 @@ const cases = [
     payload: { page: 1, pageSize: 25, total: 0, items: [] },
   },
   { resource: 'services', query: '', payload: mockServiceHealth },
+  {
+    resource: 'fiscalization-queue',
+    query: 'page=1&pageSize=20',
+    payload: {
+      snapshotAt: '2026-12-21T08:00:00.000Z',
+      coverage: 'DURABLE_QUEUE_ONLY_LEGACY_DIRECT_PATHS_MAY_NOT_APPEAR',
+      workerAvailability: 'UNKNOWN',
+      currentlyExecuting: null,
+      counts: {
+        total: 1,
+        pendingInvoices: 1,
+        pendingCreditNotes: 0,
+        claimed: 0,
+        executionInProgressOrUncertain: 0,
+      },
+      page: 1,
+      pageSize: 20,
+      totalPages: 1,
+      items: [
+        {
+          requestId: 'route-queue-request-01',
+          documentType: 'invoice',
+          zohoDocumentId: 'route-queue-document-01',
+          documentNumber: null,
+          queueState: 'PENDING',
+          queueGeneration: 1,
+          acceptedAt: '2026-12-21T07:59:00.000Z',
+          fiscalizationStatus: 'Pending',
+          outcomeVisibility: 'NOT_CONFIRMED',
+          reconciliationStatus: null,
+          writebackStatus: null,
+          attemptCount: 0,
+          waitingSeconds: 60,
+          queuePosition: null,
+        },
+      ],
+    },
+  },
 ]
 
 function sessionCookie() {
@@ -371,7 +410,7 @@ describe('Vercel dashboard filesystem routes', () => {
         })
         expect(options.headers.Cookie).toBeUndefined()
         expect(options.headers.cookie).toBeUndefined()
-        if (query && resource !== 'health') {
+        if (query && resource !== 'health' && resource !== 'fiscalization-queue') {
           expect(target.searchParams.get('createdFrom')).toBe(createdFrom)
           expect(target.searchParams.get('createdTo')).toBe(createdTo)
         }
@@ -581,6 +620,57 @@ describe('operational logs through the authenticated dashboard BFF', () => {
       Accept: 'application/json',
       Authorization: 'Bearer ' + serviceCredential,
       'X-Request-ID': expect.any(String),
+    })
+  })
+
+  it('validates scoped entries using the first shared document identifier', async () => {
+    const scopedParams = new URLSearchParams({
+      requestId: 'request-17',
+      zohoDocumentId: middlewareLog.zohoDocumentId,
+      correlationId: middlewareLog.correlationId,
+      documentNumber: middlewareLog.documentNumber,
+      documentType: 'credit_note',
+    })
+    const run = async (entry: DashboardLogEntry) => {
+      const upstream = vi
+        .fn()
+        .mockResolvedValue(Response.json({ items: [entry], nextCursor: null }))
+      vi.stubGlobal('fetch', upstream)
+      const { default: handler } = await import('../dashboard')
+      const response = responseMock()
+      await handler(
+        {
+          method: 'GET',
+          url: logUrl + '&' + scopedParams,
+          headers: { cookie: sessionCookie() },
+        },
+        response.res,
+      )
+      return response
+    }
+
+    // This older log has no request ID, so the next shared identifier is the
+    // Zoho document ID. Later identifiers must not override a shared mismatch.
+    const fallback = await run({
+      ...middlewareLog,
+      requestId: undefined,
+      documentType: undefined,
+    })
+    expect(fallback.status()).toBe(200)
+
+    const mismatchedRequest = await run({
+      ...middlewareLog,
+      requestId: 'another-request',
+    })
+    expect(mismatchedRequest.status()).toBe(502)
+    expect(mismatchedRequest.body()).toMatchObject({
+      error: { code: 'UPSTREAM_CONTRACT_ERROR' },
+    })
+
+    const mismatchedType = await run({ ...middlewareLog, documentType: 'invoice' })
+    expect(mismatchedType.status()).toBe(502)
+    expect(mismatchedType.body()).toMatchObject({
+      error: { code: 'UPSTREAM_CONTRACT_ERROR' },
     })
   })
 

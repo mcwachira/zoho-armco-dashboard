@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   operationalIncidentQuery,
   operationalIncidentsPage,
+  operationalIncidentsWirePage,
 } from '../../src/features/api/notification-contracts.js'
 import {
   dashboardLogsPageSchema,
@@ -10,14 +11,20 @@ import {
 import {
   documentPageSchema,
   documentDetailSchema,
+  documentPageUpstreamSchema,
+  documentDetailUpstreamSchema,
 } from '../../src/features/api/document-contracts.js'
 import {
   dashboardDeviceDiagnosticsSchema,
   dashboardCreditNoteDetailSchema,
+  dashboardCreditNoteDetailBrowserSchema,
   dashboardCreditNotePageSchema,
+  dashboardCreditNotePageBrowserSchema,
   dashboardCreditNoteQueryParamsSchema,
   dashboardInvoicePageSchema,
+  dashboardInvoicePageBrowserSchema,
   dashboardInvoiceDetailSchema,
+  dashboardInvoiceDetailBrowserSchema,
   dashboardInvoiceQueryParamsSchema,
   dashboardOverviewQueryParamsSchema,
   dashboardOverviewSchema,
@@ -29,6 +36,10 @@ import {
   dashboardEventsPageSchema,
   writebackOperationsPageSchema,
 } from '../../src/features/api/operation-contracts.js'
+import {
+  fiscalizationQueuePageSchema,
+  fiscalizationQueueQuerySchema,
+} from '../../src/features/api/fiscalization-queue-contract.js'
 
 // Canonical resource names supplied by the user. Preserve the existing gateway
 // namespace until the transferred route matrix resolves full external URLs.
@@ -41,6 +52,7 @@ export type DashboardGatewayPath =
   | '/invoices'
   | '/credit-notes'
   | '/services'
+  | '/fiscalization-queue'
   | '/device'
   | '/writebacks'
   | '/reconciliation'
@@ -100,6 +112,7 @@ export interface DashboardReadRoute {
   path?: DashboardGatewayPath
   query: z.ZodType
   response?: z.ZodType
+  browserResponse?: z.ZodType
   documentDetail?: boolean
   requestDetail?: 'invoice' | 'credit_note'
   caseDetail?: boolean
@@ -118,26 +131,35 @@ const detailContractPending = {
 }
 
 export const dashboardReadRoutes: Record<string, DashboardReadRoute> = {
+  'fiscalization-queue': {
+    path: '/fiscalization-queue',
+    query: fiscalizationQueueQuerySchema,
+    response: fiscalizationQueuePageSchema,
+  },
   invoices: {
     path: '/invoices',
     query: dashboardInvoiceQueryParamsSchema,
     response: dashboardInvoicePageSchema,
+    browserResponse: dashboardInvoicePageBrowserSchema,
   },
   'credit-notes': {
     path: '/credit-notes',
     query: dashboardCreditNoteQueryParamsSchema,
     response: dashboardCreditNotePageSchema,
+    browserResponse: dashboardCreditNotePageBrowserSchema,
   },
   invoice: {
     path: '/invoices/{id}',
     query: dashboardIdQuery,
     response: dashboardInvoiceDetailSchema,
+    browserResponse: dashboardInvoiceDetailBrowserSchema,
     requestDetail: 'invoice',
   },
   'credit-note': {
     path: '/credit-notes/{id}',
     query: dashboardIdQuery,
     response: dashboardCreditNoteDetailSchema,
+    browserResponse: dashboardCreditNoteDetailBrowserSchema,
     requestDetail: 'credit_note',
   },
   requests: {
@@ -145,6 +167,7 @@ export const dashboardReadRoutes: Record<string, DashboardReadRoute> = {
     path: '/invoices',
     query: dashboardInvoiceQueryParamsSchema,
     response: dashboardInvoicePageSchema,
+    browserResponse: dashboardInvoicePageBrowserSchema,
   },
   request: {
     path: '/invoices/{id}',
@@ -210,7 +233,8 @@ export const dashboardReadRoutes: Record<string, DashboardReadRoute> = {
   'operational-incidents': {
     path: '/operational-incidents',
     query: operationalIncidentQuery,
-    response: operationalIncidentsPage,
+    response: operationalIncidentsWirePage,
+    browserResponse: operationalIncidentsPage,
   },
   logs: {
     path: '/logs',
@@ -232,24 +256,28 @@ export const dashboardReadRoutes: Record<string, DashboardReadRoute> = {
   'documents/invoices': {
     path: '/documents/invoices',
     query: documentQuery,
-    response: documentPageSchema,
+    response: documentPageUpstreamSchema,
+    browserResponse: documentPageSchema,
   },
   'documents/invoice': {
     path: '/documents/invoices/{id}',
     query: dashboardIdQuery,
     documentDetail: true,
-    response: documentDetailSchema,
+    response: documentDetailUpstreamSchema,
+    browserResponse: documentDetailSchema,
   },
   'documents/credit-notes': {
     path: '/documents/credit-notes',
     query: documentQuery,
-    response: documentPageSchema,
+    response: documentPageUpstreamSchema,
+    browserResponse: documentPageSchema,
   },
   'documents/credit-note': {
     path: '/documents/credit-notes/{id}',
     query: dashboardIdQuery,
     documentDetail: true,
-    response: documentDetailSchema,
+    response: documentDetailUpstreamSchema,
+    browserResponse: documentDetailSchema,
   },
   health: {
     query: z.object({ check: z.enum(['live', 'ready']) }).strict(),

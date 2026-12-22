@@ -1,11 +1,31 @@
-import type { DashboardLogsPage, DashboardLogsQuery } from '../../src/features/api/log-contracts.js'
+import {
+  operationalSeverity,
+  sanitizeLogEntry,
+  type DashboardLogsPage,
+  type DashboardLogsQuery,
+} from '../../src/features/api/log-contracts.js'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { dashboardGatewayNamespace, dashboardReadRoutes } from './dashboard-contracts.js'
-import type { DocumentDetail } from '../../src/features/api/document-contracts.js'
+import type {
+  DocumentDetailUpstream,
+  DocumentPageUpstream,
+} from '../../src/features/api/document-contracts.js'
+import {
+  projectDocumentDetailEvidence,
+  projectDocumentPageEvidence,
+} from './document-evidence-projection.js'
+import {
+  projectCreditNoteListPage,
+  projectCreditNoteRequestDetail,
+  projectInvoiceListPage,
+  projectInvoiceRequestDetail,
+} from './request-detail-evidence-projection.js'
 import { cancelReceiptSchema, receiptStateSchema } from '../../src/features/api/device-contracts.js'
 import { manualReconciliationSchema } from '../../src/features/api/manual-reconciliation-contract.js'
 import { writebackRecoverySchema } from '../../src/features/api/writeback-recovery-contracts.js'
+import type { OperationalIncidentsWirePage } from '../../src/features/api/notification-contracts.js'
+import { projectOperationalIncidentsPage } from './operational-incidents-projection.js'
 import {
   requireDashboardSession,
   type DashboardSession,
@@ -388,6 +408,22 @@ export async function handleDashboardRequest(
         'The middleware gateway returned invalid or oversized JSON.',
       )
     }
+    // Check the original wire object before optional diagnostics or unsafe log
+    // metadata can be dropped by the shared response schemas.
+    const documentRead = resource.startsWith('documents/')
+    if (
+      (definition.requestDetail ||
+        documentRead ||
+        resource === 'logs' ||
+        resource === 'operational-incidents' ||
+        resource === 'fiscalization-queue') &&
+      containsProtectedData(payload)
+    )
+      return reply(
+        502,
+        'UPSTREAM_CONTRACT_ERROR',
+        'The middleware response contained protected authentication data.',
+      )
     const parsed = schema.safeParse(payload)
     if (!parsed.success) {
       const issues = validationDiagnostics(payload, parsed.error.issues)
@@ -436,7 +472,7 @@ export async function handleDashboardRequest(
         )
     }
     if (definition.documentDetail) {
-      const detail = parsed.data as DocumentDetail
+      const detail = parsed.data as DocumentDetailUpstream
       const expectedType = resource === 'documents/invoice' ? 'invoice' : 'credit_note'
       const sourceId =
         expectedType === 'invoice' ? detail.document.invoice_id : detail.document.creditnote_id
@@ -472,17 +508,43 @@ export async function handleDashboardRequest(
         )
     }
     if (resource === 'logs') {
-      const { from, to, service, level, limit, cursor } = queryResult.data as DashboardLogsQuery
+      const {
+        from,
+        to,
+        service,
+        level,
+        limit,
+        cursor,
+        requestId,
+        zohoDocumentId,
+        correlationId,
+        documentNumber,
+        documentType,
+      } = queryResult.data as DashboardLogsQuery
       const { items, nextCursor } = parsed.data as DashboardLogsPage
+      const identifierFilters = { requestId, zohoDocumentId, correlationId, documentNumber }
       let previousTimestamp = Date.parse(to)
       const fromTimestamp = Date.parse(from)
       const invalidEntry = items.some((entry) => {
         const timestamp = Date.parse(entry.timestamp)
+        const sharedIdentifier = (
+          Object.keys(identifierFilters) as Array<keyof typeof identifierFilters>
+        ).find((key) => identifierFilters[key] !== undefined && entry[key] !== undefined)
+        const identityMatches =
+          !Object.values(identifierFilters).some((value) => value !== undefined) ||
+          (sharedIdentifier !== undefined &&
+            identifierFilters[sharedIdentifier] === entry[sharedIdentifier])
+        const documentTypeMatches =
+          documentType === undefined ||
+          entry.documentType === documentType ||
+          (entry.documentType === undefined && sharedIdentifier !== undefined && identityMatches)
         const invalid =
           timestamp > previousTimestamp ||
           timestamp < fromTimestamp ||
           (service !== undefined && entry.service !== service) ||
-          (level !== undefined && entry.level !== level)
+          (level !== undefined && entry.level !== level && operationalSeverity(entry) !== level) ||
+          !identityMatches ||
+          !documentTypeMatches
         previousTimestamp = timestamp
         return invalid
       })
@@ -530,7 +592,79 @@ export async function handleDashboardRequest(
         'UPSTREAM_CONTRACT_ERROR',
         'The middleware response contained protected authentication data.',
       )
-    return res.status(upstream.status).json(parsed.data)
+    let browserResponse: unknown = parsed.data
+    if (definition.documentDetail && definition.browserResponse) {
+      const projected = projectDocumentDetailEvidence(
+        parsed.data as unknown as DocumentDetailUpstream,
+      )
+      const safe = definition.browserResponse.safeParse(projected)
+      if (!safe.success)
+        return reply(
+          502,
+          'UPSTREAM_CONTRACT_ERROR',
+          'The middleware document evidence did not match the safe browser contract.',
+        )
+      browserResponse = safe.data
+    } else if (definition.requestDetail && definition.browserResponse) {
+      const raw = parsed.data as unknown
+      const projected =
+        definition.requestDetail === 'invoice'
+          ? projectInvoiceRequestDetail(raw)
+          : projectCreditNoteRequestDetail(raw)
+      const safe = definition.browserResponse.safeParse(projected)
+      if (!safe.success)
+        return reply(
+          502,
+          'UPSTREAM_CONTRACT_ERROR',
+          'The middleware detail did not match the safe browser contract.',
+        )
+      browserResponse = safe.data
+    } else if (['invoices', 'requests'].includes(resource) && definition.browserResponse) {
+      const safe = definition.browserResponse.safeParse(
+        projectInvoiceListPage(parsed.data as unknown),
+      )
+      if (!safe.success)
+        return reply(502, 'UPSTREAM_CONTRACT_ERROR', 'The invoice page is not browser-safe.')
+      browserResponse = safe.data
+    } else if (resource === 'credit-notes' && definition.browserResponse) {
+      const safe = definition.browserResponse.safeParse(
+        projectCreditNoteListPage(parsed.data as unknown),
+      )
+      if (!safe.success)
+        return reply(502, 'UPSTREAM_CONTRACT_ERROR', 'The credit-note page is not browser-safe.')
+      browserResponse = safe.data
+    } else if (resource === 'operational-incidents' && definition.browserResponse) {
+      const projected = projectOperationalIncidentsPage(parsed.data as OperationalIncidentsWirePage)
+      const safe = definition.browserResponse.safeParse(projected)
+      if (!safe.success)
+        return reply(
+          502,
+          'UPSTREAM_CONTRACT_ERROR',
+          'The middleware incident evidence did not match the safe browser contract.',
+        )
+      browserResponse = safe.data
+    } else if (resource === 'documents/invoices' || resource === 'documents/credit-notes') {
+      if (!definition.browserResponse)
+        return reply(
+          502,
+          'UPSTREAM_CONTRACT_ERROR',
+          'The middleware document page has no safe browser contract.',
+        )
+      const projected = projectDocumentPageEvidence(parsed.data as unknown as DocumentPageUpstream)
+      const safe = definition.browserResponse.safeParse(projected)
+      if (!safe.success)
+        return reply(
+          502,
+          'UPSTREAM_CONTRACT_ERROR',
+          'The middleware document page did not match the safe browser contract.',
+        )
+      browserResponse = safe.data
+    }
+    if (resource === 'logs') {
+      const { items, nextCursor } = parsed.data as DashboardLogsPage
+      return res.status(upstream.status).json({ items: items.map(sanitizeLogEntry), nextCursor })
+    }
+    return res.status(upstream.status).json(browserResponse)
   } catch {
     if (controller.signal.aborted)
       return reply(504, 'UPSTREAM_TIMEOUT', 'The middleware gateway request timed out.')

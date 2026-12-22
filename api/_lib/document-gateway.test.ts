@@ -516,7 +516,8 @@ describe('authenticated document projection of user-supplied Zoho response sampl
       expect(response.status()).toBe(200)
       const body = response.body()
       const document = isList ? (body as DocumentPage).items[0]! : (body as DocumentDetail).document
-      expect(Object.keys(body as object).sort()).toEqual(Object.keys(payload).sort())
+      const serializedBody = JSON.parse(JSON.stringify(body)) as object
+      expect(Object.keys(serializedBody).sort()).toEqual(Object.keys(payload).sort())
       if (isList) {
         const page = body as DocumentPage
         expect(page).toMatchObject({ page: 1, pageSize: 25, total: null, hasMore: false })
