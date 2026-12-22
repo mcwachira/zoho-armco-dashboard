@@ -334,6 +334,26 @@ describe('documented fiscalization request history', () => {
     expect(screen.queryByText('UNCONFIRMED-RECEIPT')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Open persisted QR/ })).not.toBeInTheDocument()
   })
+  it.each(['TRANSMISSION_PENDING', null] as const)(
+    'does not show %s as an outstanding transmission when no physical attempt is recorded',
+    async (transmissionStatus) => {
+      const row = {
+        ...mockInvoices[0]!,
+        fiscalizationStatus: 'Pending',
+        transmissionStatus,
+        attemptCount: 0,
+        confirmedReceiptEvidence: false,
+        receiptNumber: null,
+        qrCode: null,
+        fiscalizedAt: null,
+      }
+      const fetch = vi.fn(async () => json({ page: 1, pageSize: 25, total: 1, items: [row] }))
+      await mount(fetch, '/requests?kind=invoice')
+      const rendered = (await screen.findByText(row.documentNumber!)).closest('tr')!
+      expect(within(rendered).getByText('No transmission attempt recorded')).toBeInTheDocument()
+      expect(within(rendered).queryByText('TRANSMISSION_PENDING')).not.toBeInTheDocument()
+    },
+  )
   it('rejects malformed request IDs without opening a drawer or fetching details', async () => {
     const fetch = requestFetch()
     await mount(fetch, '/requests?id=..%2Fservices')

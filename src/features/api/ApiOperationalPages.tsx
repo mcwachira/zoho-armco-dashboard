@@ -253,6 +253,16 @@ function StatusBadge({
   return <span className={`badge ${tone}`}>{(value ?? 'unknown').replaceAll('_', ' ')}</span>
 }
 
+function transmissionDisplayValue(row: {
+  transmissionStatus: string | null
+  attemptCount: number
+  confirmedReceiptEvidence: boolean
+}) {
+  if (row.attemptCount === 0 && !row.confirmedReceiptEvidence)
+    return 'No transmission attempt recorded'
+  return row.transmissionStatus
+}
+
 function Panel({
   title,
   subtitle,
@@ -1380,7 +1390,7 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
                             )}
                             {visibleColumns.transmission && (
                               <td>
-                                <StatusBadge value={row.transmissionStatus} />
+                                <StatusBadge value={transmissionDisplayValue(row)} />
                               </td>
                             )}
                             {visibleColumns.receipt && (
@@ -1993,7 +2003,7 @@ export function RecordDrawer({
                 />
                 <DetailLine
                   label="Transmission"
-                  value={request.transmissionStatus ?? 'Unavailable'}
+                  value={transmissionDisplayValue(request) ?? 'Unavailable'}
                 />
               </DetailSection>
               <DetailSection title={`Zoho Books source ${documentLabel}`}>
@@ -2170,7 +2180,11 @@ function ProcessingDiagnostics({
       >
         <Clipboard size={14} aria-hidden="true" /> Copy diagnostic evidence
       </button>
-      <FailureDiagnostic diagnostic={request.failureDiagnostic} />
+      <FailureDiagnostic
+        diagnostic={request.failureDiagnostic}
+        errorCode={request.lastError?.code}
+        recordedMessage={request.lastError?.message}
+      />
       <DetailLine
         label="Affected document"
         value={request.documentNumber ?? request.zohoDocumentId}
@@ -3008,7 +3022,7 @@ function LegacyApiWriteback({ range }: { range: GlobalDateRange }) {
                       <StatusBadge value={row.writebackStatus} />
                     </td>
                     <td>
-                      <StatusBadge value={row.transmissionStatus} />
+                      <StatusBadge value={transmissionDisplayValue(row)} />
                     </td>
                     <td>
                       {row.confirmedReceiptEvidence ? (

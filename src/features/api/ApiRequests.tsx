@@ -39,6 +39,16 @@ function Status({ value }: { value: string | null }) {
   )
 }
 
+function transmissionDisplayValue(row: {
+  transmissionStatus: string | null
+  attemptCount: number
+  confirmedReceiptEvidence: boolean
+}) {
+  if (row.attemptCount === 0 && !row.confirmedReceiptEvidence)
+    return 'No transmission attempt recorded'
+  return row.transmissionStatus
+}
+
 /** Persisted workflow history uses dashboard DTOs, independently of live Zoho registers. */
 export function ApiRequests() {
   const [params, setParams] = useSearchParams()
@@ -400,7 +410,7 @@ export function ApiRequests() {
                       <Status value={row.fiscalizationStatus} />
                     </td>
                     <td>
-                      <Status value={row.transmissionStatus} />
+                      <Status value={transmissionDisplayValue(row)} />
                     </td>
                     <td>
                       <Status value={row.reconciliationStatus} />

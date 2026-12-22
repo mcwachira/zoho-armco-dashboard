@@ -455,6 +455,119 @@ describe('authenticated operational views', () => {
     expect(screen.queryByText(/Command evidence event/)).not.toBeInTheDocument()
   }, 15_000)
 
+  it.each(['TRANSMISSION_PENDING', null] as const)(
+    'labels a zero-attempt invoice with transmission %s as not started without claiming receipt absence',
+    async (transmissionStatus) => {
+      vi.stubEnv('DEV', false)
+      vi.stubEnv('VITE_DATA_MODE', 'api')
+      const { mockInvoices, mockInvoiceDetails } = await import('./mock-api-fixtures')
+      const source = mockInvoiceDetails[mockInvoices[0]!.requestId]!
+      const request = {
+        ...source.request,
+        fiscalizationStatus: 'Pending',
+        transmissionStatus,
+        attemptCount: 0,
+        attempts: [],
+        confirmedReceiptEvidence: false,
+        receiptNumber: null,
+        qrCode: null,
+        fiscalizedAt: null,
+        lastError: null,
+      }
+      const fetch = vi.fn(async (path: string) => {
+        if (path.includes('/invoice?'))
+          return jsonResponse(projectInvoiceRequestDetail({ request }))
+        return new Response('', { status: 404 })
+      })
+      vi.stubGlobal('fetch', fetch)
+      const { RecordDrawer } = await import('./ApiOperationalPages')
+      render(
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
+          <MemoryRouter>
+            <RecordDrawer
+              selected={{ kind: 'invoice', id: request.requestId }}
+              onClose={() => {}}
+            />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+
+      const diagnostics = await screen.findByRole('region', { name: 'Processing diagnostics' })
+      expect(screen.getByText('Transmission').nextElementSibling).toHaveTextContent(
+        'No transmission attempt recorded',
+      )
+      expect(screen.queryByText('TRANSMISSION_PENDING')).not.toBeInTheDocument()
+      expect(
+        within(diagnostics).getByText('Fiscal receipt outcome').nextElementSibling,
+      ).toHaveTextContent(
+        'No confirmed fiscal receipt evidence; device outcome is not established here',
+      )
+    },
+  )
+
+  it('shows a pre-execution blocker with zero attempts without inventing blocker details', async () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DATA_MODE', 'api')
+    const { mockInvoices, mockInvoiceDetails } = await import('./mock-api-fixtures')
+    const source = mockInvoiceDetails[mockInvoices[0]!.requestId]!
+    const request = {
+      ...source.request,
+      fiscalizationStatus: 'Failed',
+      transmissionStatus: null,
+      attemptCount: 0,
+      attempts: [],
+      confirmedReceiptEvidence: false,
+      receiptNumber: null,
+      qrCode: null,
+      fiscalizedAt: null,
+      lastError: { code: 'PRE_EXECUTION_BLOCKED', message: null },
+      failureDiagnostic: null,
+    }
+    const fetch = vi.fn(async (path: string) => {
+      if (path.includes('/invoice?')) return jsonResponse(projectInvoiceRequestDetail({ request }))
+      return new Response('', { status: 404 })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const { RecordDrawer } = await import('./ApiOperationalPages')
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter>
+          <RecordDrawer selected={{ kind: 'invoice', id: request.requestId }} onClose={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const diagnostics = await screen.findByRole('region', { name: 'Processing diagnostics' })
+    const preExecution = within(diagnostics).getByRole('region', {
+      name: 'Request diagnostic',
+    })
+    expect(
+      within(preExecution).getByText('Fiscalization was blocked before device execution.'),
+    ).toBeInTheDocument()
+    expect(
+      within(preExecution).getByText('No physical attempt is recorded for this request.'),
+    ).toBeInTheDocument()
+    expect(
+      within(preExecution).getByText('Receipt issuance is not confirmed by this diagnostic.'),
+    ).toBeInTheDocument()
+    expect(
+      within(preExecution).getByText(
+        'The detailed pre-execution blocker reason is unavailable here.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Transmission').nextElementSibling).toHaveTextContent(
+      'No transmission attempt recorded',
+    )
+    expect(screen.getByText('No persisted attempts.')).toBeInTheDocument()
+    expect(
+      within(preExecution).queryByText(/VAT|HS code|device readiness/i),
+    ).not.toBeInTheDocument()
+  })
+
   it('opens a filtered credit-note deep link and keeps writeback independent of fiscalization', async () => {
     vi.stubEnv('DEV', false)
     vi.stubEnv('VITE_DATA_MODE', 'api')
