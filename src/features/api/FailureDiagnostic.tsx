@@ -63,10 +63,13 @@ export function FailureDiagnostic({
   return (
     <section className="failure-diagnostic" aria-label={title}>
       <h4>{title}</h4>
-      <p className="api-muted">
-        Unrestricted diagnostic text is omitted from this response. Structured status and validated
-        evidence are retained; no cause is inferred from omitted text.
-      </p>
+      <p>{diagnostic.summary}</p>
+      {diagnostic.observedFailure && (
+        <p>
+          <strong>Recorded failure:</strong> {diagnostic.observedFailure}
+        </p>
+      )}
+      <p>{diagnostic.explanation}</p>
       {diagnostic.fiscalOutcome === 'confirmed' && diagnostic.writebackState === 'failed' && (
         <p>
           Fiscal receipt evidence is confirmed and Zoho writeback failed. Use the existing writeback
@@ -81,6 +84,9 @@ export function FailureDiagnostic({
         <Fact label="Reconciliation state" value={diagnostic.reconciliationState} />
         <Fact label="Writeback state" value={diagnostic.writebackState} />
       </dl>
+      <p className="api-note">
+        <strong>Recommended action:</strong> {diagnostic.guidance}
+      </p>
       {evidence.length > 0 && (
         <details>
           <summary>Technical evidence</summary>

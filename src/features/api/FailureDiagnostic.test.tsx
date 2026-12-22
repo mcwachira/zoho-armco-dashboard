@@ -18,6 +18,11 @@ describe('safe Middleware failure diagnostics', () => {
   it('preserves the structured unknown-cause outcome and numeric device result', async () => {
     const diagnostic = safeDiagnostic(fixtures.invoiceRequestDiagnostic)
     render(<FailureDiagnostic diagnostic={diagnostic} />)
+    expect(screen.getByText(diagnostic!.summary)).toBeVisible()
+    expect(screen.getByText(diagnostic!.explanation)).toBeVisible()
+    expect(screen.getByText('Recommended action:').closest('p')).toHaveTextContent(
+      diagnostic!.guidance,
+    )
     expect(screen.getByText('Category').nextElementSibling).toHaveTextContent('Device rejection')
     expect(screen.getByText('Underlying cause confidence').nextElementSibling).toHaveTextContent(
       'UNKNOWN',
@@ -58,7 +63,7 @@ describe('safe Middleware failure diagnostics', () => {
       'failed_before_transmission',
     )
     expect(screen.getByText('Device result code').nextElementSibling).toHaveTextContent('0')
-    expect(screen.getByText(/Unrestricted diagnostic text is omitted/)).toBeVisible()
+    expect(screen.getAllByText('[redacted]').length).toBeGreaterThan(0)
   })
 
   it('drops unknown command names and malformed values from the safe DTO', () => {
@@ -88,7 +93,7 @@ describe('safe Middleware failure diagnostics', () => {
     const diagnostic = safeDiagnostic(fixture)
     render(<FailureDiagnostic diagnostic={diagnostic} />)
     expect(screen.getByText('Category').nextElementSibling).toHaveTextContent(label)
-    expect(screen.queryByText(fixture.request.failureDiagnostic!.summary!)).toBeNull()
+    expect(screen.getByText(fixture.request.failureDiagnostic!.summary!)).toBeVisible()
   })
 
   it('renders no diagnostic when the upstream response contains none', () => {

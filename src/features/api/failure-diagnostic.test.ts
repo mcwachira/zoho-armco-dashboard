@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { phase2bWireFixtures as wire } from './__fixtures__/phase-2b-dashboard-diagnostics.js'
-import { failureDiagnosticSchema } from './failure-diagnostic.js'
+import { failureDiagnosticSchema, safeFailureDiagnosticSchema } from './failure-diagnostic.js'
 import {
   dashboardInvoiceDetailSchema as invoice,
   dashboardCreditNoteDetailSchema as creditNote,
@@ -142,6 +142,150 @@ describe('Phase 2B execution detail fixtures', () => {
       evidence: { exceptionMessage: protectedText },
     })
     expect(JSON.stringify(parsed)).not.toContain(pin)
+  })
+
+  it('preserves the documented safe browser diagnostic prose and allowlisted evidence', () => {
+    const parsed = safeFailureDiagnosticSchema.parse({
+      ...diagnostic,
+      evidence: {
+        stage: 'CREDIT_NOTE_LINE',
+        commandName: 'SellPLUfromExtDB',
+        errorCode: 'device_rejection_40',
+        errorCategory: 'device_rejection_40',
+        exceptionName: 'TremolDeviceError',
+        exceptionMessage: 'ZFPLabServer command failed with result code 40.',
+        FPException: 'device-rejection',
+        finalCommandOutcome: 'rejected',
+        FPLibErrorCode: '0E',
+        STE1: '30',
+        STE2: '3E',
+        itemName: 'TRANSPORT CHARGES',
+        parsedDeviceResultCode: 40,
+        attemptNumber: 1,
+      },
+    })
+    expect(parsed.summary).toBe(diagnostic.summary)
+    expect(parsed.observedFailure).toBe(diagnostic.observedFailure)
+    expect(parsed.explanation).toBe(diagnostic.explanation)
+    expect(parsed.guidance).toBe(diagnostic.guidance)
+    expect(parsed.evidence).toMatchObject({
+      commandName: 'SellPLUfromExtDB',
+      parsedDeviceResultCode: 40,
+      FPLibErrorCode: '0E',
+      STE1: '30',
+      STE2: '3E',
+    })
+  })
+
+  it('accepts the documented finite numeric evidence values without arbitrary display bounds', () => {
+    expect(
+      safeFailureDiagnosticSchema.parse({
+        ...diagnostic,
+        evidence: {
+          parsedDeviceResultCode: 999_999,
+          sourceVatPercentage: 999_999,
+          fiscalVatRate: 999_999,
+          attemptNumber: 999_999,
+        },
+      }).evidence,
+    ).toMatchObject({
+      parsedDeviceResultCode: 999_999,
+      sourceVatPercentage: 999_999,
+      fiscalVatRate: 999_999,
+      attemptNumber: 999_999,
+    })
+  })
+
+  it('accepts corrected credit-note device outcomes and ordered modern command evidence while retaining legacy response support', () => {
+    const base = wire.creditNoteAttemptDiagnostic
+    const request = {
+      ...base.request,
+      deviceOutcome: {
+        open: 'acknowledged',
+        failingStage: 'CREDIT_NOTE_LINE',
+        failedCommandTransmitted: null,
+        closeAttempted: false,
+        closeCommandTransmitted: false,
+        receiptOutcome: 'unknown',
+      },
+      attempts: [
+        {
+          ...base.request.attempts[0]!,
+          deviceEvidence: [
+            {
+              command: null,
+              status: null,
+              stage: 'CREDIT_NOTE_OPEN',
+              errorCategory: null,
+              commandName: 'OpenCreditNoteWithFreeCustomerData',
+              outcome: 'response_received',
+              httpStatus: 200,
+              resultCode: 0,
+            },
+            {
+              command: null,
+              status: null,
+              stage: 'CREDIT_NOTE_LINE',
+              errorCategory: null,
+              commandName: 'SellPLUfromExtDB',
+              outcome: 'command_error',
+              arguments: {
+                NamePLU: 'TRANSPORT CHARGES',
+                OptionVATClass: 'A',
+                Price: '600',
+                MeasureUnit: 'EA',
+                VATGrRate: '16',
+                Quantity: '1',
+              },
+              error: {
+                name: 'TremolDeviceError',
+                message: 'ZFPLabServer command failed with result code 40.',
+                resultCode: 40,
+                ste1: '30',
+                ste2: '3E',
+                fpLibErrorCode: '0E',
+              },
+            },
+          ],
+        },
+      ],
+    }
+    const parsed = creditNote.parse({ request })
+    expect(parsed.request.deviceOutcome).toEqual(request.deviceOutcome)
+    expect(parsed.request.attempts[0]?.deviceEvidence).toEqual(request.attempts[0]?.deviceEvidence)
+    expect(parsed.request.attempts[0]?.deviceEvidence?.[1]?.status).toBeNull()
+    expect(parsed.request.attempts[0]?.deviceEvidence?.[1]?.outcome).toBe('command_error')
+    expect(parsed.request.attempts[0]?.deviceEvidence?.[1]).not.toHaveProperty(
+      'finalCommandOutcome',
+    )
+  })
+
+  it('isolates malformed optional device metadata without dropping the request or attempts', () => {
+    const { request } = wire.creditNoteAttemptDiagnostic
+    const parsed = creditNote.parse({
+      request: {
+        ...request,
+        deviceOutcome: { receiptOutcome: 'unknown', unexpected: 'not allowed' },
+        attempts: [
+          {
+            ...request.attempts[0],
+            deviceEvidence: [
+              {
+                command: null,
+                status: null,
+                stage: 'CREDIT_NOTE_LINE',
+                errorCategory: null,
+                arguments: { CustomerKraPin: 'sensitive' },
+              },
+            ],
+          },
+        ],
+      },
+    })
+    expect(parsed.request.requestId).toBe(request.requestId)
+    expect(parsed.request.deviceOutcome).toBeUndefined()
+    expect(parsed.request.attempts).toHaveLength(1)
+    expect(parsed.request.attempts[0]?.deviceEvidence).toBeUndefined()
   })
 
   it('retains exact numeric bounds including zero and fractional rates', () => {

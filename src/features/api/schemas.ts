@@ -3,6 +3,10 @@ import {
   optionalFailureDiagnosticSchema,
   optionalSafeFailureDiagnosticSchema,
 } from './failure-diagnostic.js'
+import {
+  safeFiscalizationErrorCategory,
+  safeRecordedFiscalizationMessage,
+} from './diagnostic-safety.js'
 
 /** Schemas in this module follow documented OpenAPI responses or the inspected
  * read-only handler implementations. They intentionally do not add UI guesses. */
@@ -27,6 +31,14 @@ const externalWebUrlSchema = z
       return false
     }
   }, 'Expected an HTTP(S) URL without embedded credentials.')
+const safeRecordedErrorCategorySchema = z
+  .string()
+  .max(128)
+  .refine((value) => safeFiscalizationErrorCategory(value) === value)
+const safeRecordedErrorMessageSchema = z
+  .string()
+  .max(500)
+  .refine((value) => safeRecordedFiscalizationMessage(value) === value)
 
 export const dependencyHealthSchema = z.object({
   status: z.literal('diagnostics_complete'),
@@ -204,7 +216,13 @@ export const dashboardInvoiceItemSchema = z
 
 export const dashboardInvoicePageSchema = dashboardPageSchema(dashboardInvoiceItemSchema)
 const dashboardInvoiceItemBrowserSchema = dashboardInvoiceItemSchema.extend({
-  lastError: z.object({ code: z.null(), message: z.null() }).strict().nullable(),
+  lastError: z
+    .object({
+      code: safeRecordedErrorCategorySchema.nullable(),
+      message: safeRecordedErrorMessageSchema.nullable(),
+    })
+    .strict()
+    .nullable(),
 })
 export const dashboardInvoicePageBrowserSchema = dashboardPageSchema(
   dashboardInvoiceItemBrowserSchema,
@@ -340,6 +358,98 @@ export const dashboardCreditNotePageBrowserSchema = dashboardPageSchema(
 )
 
 const nullableText = z.string().nullable()
+const diagnosticScalar = z.union([z.string().max(500), z.number().finite(), z.boolean(), z.null()])
+const deviceOutcomeSchema = z
+  .strictObject({
+    open: diagnosticScalar.optional(),
+    failingStage: diagnosticScalar.optional(),
+    failedCommandTransmitted: diagnosticScalar.optional(),
+    closeAttempted: diagnosticScalar.optional(),
+    closeCommandTransmitted: diagnosticScalar.optional(),
+    receiptOutcome: diagnosticScalar.optional(),
+  })
+  .optional()
+  .catch(undefined)
+
+const deviceCommandArgumentsSchema = z
+  .strictObject({
+    NamePLU: diagnosticScalar.optional(),
+    name: diagnosticScalar.optional(),
+    itemName: diagnosticScalar.optional(),
+    SKU: diagnosticScalar.optional(),
+    sku: diagnosticScalar.optional(),
+    ProductCode: diagnosticScalar.optional(),
+    productCode: diagnosticScalar.optional(),
+    lineNumber: diagnosticScalar.optional(),
+    LineNumber: diagnosticScalar.optional(),
+    Price: diagnosticScalar.optional(),
+    price: diagnosticScalar.optional(),
+    MeasureUnit: diagnosticScalar.optional(),
+    measureUnit: diagnosticScalar.optional(),
+    unit: diagnosticScalar.optional(),
+    OptionVATClass: diagnosticScalar.optional(),
+    vatClass: diagnosticScalar.optional(),
+    VATGrRate: diagnosticScalar.optional(),
+    vatRate: diagnosticScalar.optional(),
+    Quantity: diagnosticScalar.optional(),
+    quantity: diagnosticScalar.optional(),
+    DiscAddP: diagnosticScalar.optional(),
+    Discount: diagnosticScalar.optional(),
+    discount: diagnosticScalar.optional(),
+    DiscountAmount: diagnosticScalar.optional(),
+    discountAmount: diagnosticScalar.optional(),
+  })
+  .optional()
+
+const deviceCommandErrorSchema = z.strictObject({
+  name: diagnosticScalar.optional(),
+  type: diagnosticScalar.optional(),
+  code: diagnosticScalar.optional(),
+  errorCode: diagnosticScalar.optional(),
+  errorCategory: diagnosticScalar.optional(),
+  errorMessage: diagnosticScalar.optional(),
+  exceptionCategory: diagnosticScalar.optional(),
+  exceptionName: diagnosticScalar.optional(),
+  exceptionMessage: diagnosticScalar.optional(),
+  message: diagnosticScalar.optional(),
+  resultCode: diagnosticScalar.optional(),
+  parsedDeviceResultCode: diagnosticScalar.optional(),
+  httpStatus: diagnosticScalar.optional(),
+  STE1: diagnosticScalar.optional(),
+  ste1: diagnosticScalar.optional(),
+  STE2: diagnosticScalar.optional(),
+  ste2: diagnosticScalar.optional(),
+  FPLibErrorCode: diagnosticScalar.optional(),
+  fpLibErrorCode: diagnosticScalar.optional(),
+  FPException: diagnosticScalar.optional(),
+  transportReason: diagnosticScalar.optional(),
+  finalCommandOutcome: diagnosticScalar.optional(),
+})
+
+const deviceEvidenceEventSchema = z
+  .strictObject({
+    command: nullableText,
+    status: nullableText,
+    stage: nullableText,
+    errorCategory: nullableText,
+    commandName: diagnosticScalar.optional(),
+    outcome: diagnosticScalar.optional(),
+    httpStatus: diagnosticScalar.optional(),
+    resultCode: diagnosticScalar.optional(),
+    errorCode: diagnosticScalar.optional(),
+    errorMessage: diagnosticScalar.optional(),
+    errorDetails: diagnosticScalar.optional(),
+    finalCommandOutcome: diagnosticScalar.optional(),
+    startedAt: diagnosticScalar.optional(),
+    responseObservedAt: diagnosticScalar.optional(),
+    attemptNumber: diagnosticScalar.optional(),
+    commandSequence: diagnosticScalar.optional(),
+    productLineNumber: diagnosticScalar.optional(),
+    lineNumber: diagnosticScalar.optional(),
+    arguments: deviceCommandArgumentsSchema,
+    error: z.union([z.string().max(500), deviceCommandErrorSchema]).optional(),
+  })
+  .optional()
 
 const invoiceSnapshotMetadataSchema = z
   .object({
@@ -563,10 +673,17 @@ const safeInvoiceAttemptSchema = dashboardAttemptSchema
   })
   .extend({
     failureDiagnostic: optionalSafeFailureDiagnosticSchema,
-    stage: z.enum(['device', 'CREDIT_NOTE_LINE']).nullable(),
+    stage: z
+      .enum([
+        'device',
+        'CREDIT_NOTE_LINE',
+        'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+        'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      ])
+      .nullable(),
     outcome: z.enum(['succeeded', 'failed', 'outcome_unknown']).nullable(),
-    errorCode: z.null(),
-    errorMessage: z.null(),
+    errorCode: safeRecordedErrorCategorySchema.nullable(),
+    errorMessage: safeRecordedErrorMessageSchema.nullable(),
   })
   .strict()
 
@@ -628,7 +745,13 @@ export const dashboardInvoiceDetailBrowserSchema = z
       })
       .extend({
         failureDiagnostic: optionalSafeFailureDiagnosticSchema,
-        lastError: z.object({ code: z.null(), message: z.null() }).strict().nullable(),
+        lastError: z
+          .object({
+            code: safeRecordedErrorCategorySchema.nullable(),
+            message: safeRecordedErrorMessageSchema.nullable(),
+          })
+          .strict()
+          .nullable(),
         snapshot: safeInvoiceSnapshotSchema,
         attempts: z.array(safeInvoiceAttemptSchema),
         manualReview: safeManualReviewDetailSchema.nullable().optional(),
@@ -673,16 +796,7 @@ const creditNoteAttemptSchema = z
     completedAt: dashboardTimestampSchema.nullable(),
     errorCategory: nullableText,
     errorDetails: nullableText,
-    deviceEvidence: z.array(
-      z
-        .object({
-          command: nullableText,
-          status: nullableText,
-          stage: nullableText,
-          errorCategory: nullableText,
-        })
-        .strict(),
-    ),
+    deviceEvidence: z.array(deviceEvidenceEventSchema.unwrap()).max(50).optional().catch(undefined),
   })
   .strict()
 
@@ -725,6 +839,7 @@ export const dashboardCreditNoteDetailSchema = z
     request: dashboardCreditNoteItemSchema
       .extend({
         failureDiagnostic: optionalFailureDiagnosticSchema,
+        deviceOutcome: deviceOutcomeSchema,
         snapshot: creditNoteSnapshotSchema,
         attempts: z.array(creditNoteAttemptSchema),
         evidence: creditNoteEvidenceSchema,
@@ -779,30 +894,20 @@ const safeCreditNoteAttemptSchema = creditNoteAttemptSchema
   })
   .extend({
     failureDiagnostic: optionalSafeFailureDiagnosticSchema,
-    stage: z.enum(['device', 'CREDIT_NOTE_LINE']).nullable(),
+    stage: z
+      .enum([
+        'device',
+        'CREDIT_NOTE_LINE',
+        'CREDIT_NOTE_OUTCOME_UNCERTAIN',
+        'CREDIT_NOTE_REJECTED_BEFORE_OPEN',
+      ])
+      .nullable(),
     status: z
       .enum(['SUCCEEDED', 'FAILED', 'OUTCOME_UNKNOWN', 'succeeded', 'failed', 'outcome_unknown'])
       .nullable(),
-    errorCategory: z.null(),
-    errorDetails: z.null(),
-    deviceEvidence: z.array(
-      z
-        .object({
-          command: z
-            .enum([
-              'OpenInvoiceWithCustomerData',
-              'OpenCreditNoteWithFreeCustomerData',
-              'SellPLUfromExtDB',
-              'CloseReceipt',
-              'CancelReceipt',
-            ])
-            .nullable(),
-          status: z.enum(['response_received', 'command_error']).nullable(),
-          stage: z.enum(['device', 'CREDIT_NOTE_LINE']).nullable(),
-          errorCategory: z.null(),
-        })
-        .strict(),
-    ),
+    errorCategory: safeRecordedErrorCategorySchema.nullable(),
+    errorDetails: safeRecordedErrorMessageSchema.nullable(),
+    deviceEvidence: z.array(deviceEvidenceEventSchema.unwrap()).max(50).optional(),
   })
   .strict()
 
@@ -835,7 +940,13 @@ export const dashboardCreditNoteDetailBrowserSchema = z
       })
       .extend({
         failureDiagnostic: optionalSafeFailureDiagnosticSchema,
-        lastError: z.object({ code: z.null(), message: z.null() }).strict().nullable(),
+        lastError: z
+          .object({
+            code: safeRecordedErrorCategorySchema.nullable(),
+            message: safeRecordedErrorMessageSchema.nullable(),
+          })
+          .strict()
+          .nullable(),
         snapshot: safeCreditNoteSnapshotSchema,
         attempts: z.array(safeCreditNoteAttemptSchema),
         writeback: safeCreditNoteWritebackSchema,

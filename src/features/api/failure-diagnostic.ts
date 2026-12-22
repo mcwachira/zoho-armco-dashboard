@@ -23,9 +23,7 @@ const category = z.enum([
 const confidence = z.enum(['CONFIRMED', 'SUSPECTED', 'UNKNOWN'])
 const text = z.string().max(500).transform(safeDiagnosticText)
 const numeric = z.number().finite().min(-1_000_000).max(1_000_000)
-const deviceResultCode = z.number().int().min(0).max(9_999)
-const vatRate = z.number().min(0).max(100)
-const attemptNumber = z.number().int().min(1).max(1_000)
+const finiteEvidenceNumber = z.number().finite()
 
 // Only these 23 keys are published. No raw command events or provider responses.
 const evidence = z
@@ -85,6 +83,10 @@ export const safeFailureDiagnosticSchema = z.strictObject({
   category,
   evidenceConfidence: confidence,
   causeConfidence: confidence,
+  summary: text,
+  observedFailure: text.optional(),
+  explanation: text,
+  guidance: text,
   fiscalOutcome: z.enum(['confirmed', 'uncertain', 'not_confirmed', 'unknown']),
   reconciliationState: z
     .enum([
@@ -103,18 +105,29 @@ export const safeFailureDiagnosticSchema = z.strictObject({
     .optional(),
   evidence: z
     .strictObject({
-      commandName: z.enum([
-        'OpenInvoiceWithCustomerData',
-        'OpenCreditNoteWithFreeCustomerData',
-        'SellPLUfromExtDB',
-        'CloseReceipt',
-        'CancelReceipt',
-      ]),
-      finalCommandOutcome: z.enum(['rejected', 'unknown', 'failed_before_transmission']),
-      parsedDeviceResultCode: deviceResultCode,
-      sourceVatPercentage: vatRate,
-      fiscalVatRate: vatRate,
-      attemptNumber,
+      stage: text,
+      commandName: text,
+      errorCode: text,
+      errorCategory: text,
+      exceptionName: text,
+      exceptionMessage: text,
+      FPException: text,
+      finalCommandOutcome: text,
+      FPLibErrorCode: text,
+      STE1: text,
+      STE2: text,
+      sku: text,
+      itemName: text,
+      sourceTaxTreatment: text,
+      fiscalTaxTreatment: text,
+      suspectedCause: text,
+      parsedDeviceResultCode: finiteEvidenceNumber,
+      sourceVatPercentage: finiteEvidenceNumber,
+      fiscalVatRate: finiteEvidenceNumber,
+      customerHsCodePresent: text,
+      existingOpenReceiptEvidence: text,
+      customerPinEvidence: text,
+      attemptNumber: finiteEvidenceNumber,
     })
     .partial(),
 })
