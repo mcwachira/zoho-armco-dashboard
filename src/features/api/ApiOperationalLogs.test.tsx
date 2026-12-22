@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { gatewayLog, middlewareLog } from './__fixtures__/operational-logs'
+import { phase2bWireFixtures as wire } from './__fixtures__/phase-2b-dashboard-diagnostics'
 import { documentLogsPath } from './log-navigation'
 
 beforeEach(() => {
@@ -48,7 +49,141 @@ function getParams(input: RequestInfo | URL) {
 
 const emptyPage = { items: [], nextCursor: null }
 
+function readBlob(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = reject
+    reader.readAsText(blob)
+  })
+}
+
 describe('operational log viewer', () => {
+  it.each([
+    ['Error', wire.emittedInfoDerivedErrorLogEntry],
+    ['Warning', wire.emittedInfoDerivedWarningLogEntry],
+  ] as const)('presents %s severity alongside the emitted level', async (severity, entry) => {
+    await showLogs(async () => Response.json({ items: [entry], nextCursor: null }))
+    const message = await screen.findByText(entry.message)
+    const summary = within(message.closest('summary')!)
+    expect(summary.getByText(severity)).toBeVisible()
+    expect(summary.getByText('Emitted Info')).toBeVisible()
+    expect(screen.getByText(entry.metadata.finalCommandOutcome)).not.toBeVisible()
+    await userEvent.click(message)
+    expect(screen.getByText(entry.metadata.finalCommandOutcome)).toBeVisible()
+    expect(screen.getByText(entry.requestId)).toBeVisible()
+  })
+
+  it('uses emitted severity for legacy and invalid operational severity entries', async () => {
+    await showLogs(async () =>
+      Response.json({
+        items: [
+          wire.legacyOperationalLogEntry,
+          {
+            ...wire.emittedInfoDerivedWarningLogEntry,
+            metadata: { operationalSeverity: 'critical' },
+          },
+        ],
+        nextCursor: null,
+      }),
+    )
+    const legacy = await screen.findByText(wire.legacyOperationalLogEntry.message)
+    const invalid = screen.getByText(wire.emittedInfoDerivedWarningLogEntry.message)
+    expect(within(legacy.closest('summary')!).getByText('Error')).toBeVisible()
+    expect(within(invalid.closest('summary')!).getByText('Info')).toBeVisible()
+    expect(screen.queryByText('critical')).not.toBeInTheDocument()
+  })
+
+  it('shows approved command, item and nested device evidence, preserving zero and false', async () => {
+    const page = wire.paginatedOperationalLogResponse
+    const [entry] = page.items
+    const metadata = {
+      ...entry.metadata,
+      articleOrdinal: 3,
+      sourceLineId: 'line-3',
+      vatClass: 'A',
+      FPLibErrorCode: 'library-40',
+      FPException: 'Synthetic device exception',
+      STE1: 'status-one',
+      STE2: 'status-two',
+      commandDurationMs: 0,
+      transportInvoked: false,
+      deviceError: { message: 'Nested exception', fpLibErrorCode: 'nested-library-code' },
+    }
+    await showLogs(async () => Response.json({ ...page, items: [{ ...entry, metadata }] }))
+    await userEvent.click(await screen.findByText(entry.message))
+    for (const [label, expected] of Object.entries({
+      Command: metadata.commandName,
+      'Execution stage': metadata.executionStage,
+      'Device result code': '40',
+      'Attempt number': '1',
+      'Item position': '3',
+      'Source line ID': 'line-3',
+      'VAT class': 'A',
+      FPException: metadata.FPException,
+      STE1: metadata.STE1,
+      STE2: metadata.STE2,
+      'Command duration (ms)': '0',
+      'Transport invoked': 'No',
+    })) {
+      expect(screen.getByText(label).nextElementSibling).toHaveTextContent(expected)
+    }
+    expect(screen.getAllByText('FPLibErrorCode')).toHaveLength(2)
+    expect(screen.getByText(metadata.FPLibErrorCode)).toBeVisible()
+    expect(screen.getByText(metadata.deviceError.fpLibErrorCode)).toBeVisible()
+    expect(screen.getByText(metadata.deviceError.message)).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Next log page' })).toBeEnabled()
+  })
+
+  it('uses the same protected projection for the screen, clipboard and export', async () => {
+    const user = userEvent.setup()
+    const copy = vi.spyOn(navigator.clipboard, 'writeText')
+    const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:test')
+    vi.stubGlobal(
+      'URL',
+      class extends URL {
+        static createObjectURL = createObjectURL
+        static revokeObjectURL = vi.fn()
+      },
+    )
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    const entry = {
+      ...wire.emittedInfoDerivedErrorLogEntry,
+      correlationId: 'P123456789X',
+      stackTrace: 'Authorization: Bearer secret-stack',
+      errorDetails: { rawResponse: 'unapproved-payload' },
+      metadata: {
+        ...wire.emittedInfoDerivedErrorLogEntry.metadata,
+        exceptionMessage: 'Bearer secret-token',
+        deviceError: { ste1: 'device-status', rawResponse: 'unapproved-nested' },
+        rawPayload: 'unapproved-provider',
+      },
+    }
+    await showLogs(
+      async () => Response.json({ items: [entry], nextCursor: null }),
+      '/events?logRequestId=P987654321X',
+    )
+    await user.click(await screen.findByText(entry.message))
+    const sensitive = /P\d{9}X|secret-|unapproved-/
+    expect(document.body.textContent).not.toMatch(sensitive)
+    expect(screen.getByText('device-status')).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Copy log entry' }))
+    await user.click(screen.getByRole('button', { name: 'Export loaded logs' }))
+    const copied = copy.mock.calls[0][0]
+    const exported = await readBlob(createObjectURL.mock.calls[0][0])
+    expect(copied).not.toMatch(sensitive)
+    expect(exported).not.toMatch(sensitive)
+    expect(JSON.parse(copied)).toMatchObject({
+      level: 'info',
+      metadata: {
+        operationalSeverity: 'error',
+        parsedDeviceResultCode: 40,
+        deviceError: { ste1: 'device-status' },
+      },
+    })
+    expect(JSON.parse(exported)).toEqual([JSON.parse(copied)])
+  })
+
   it('applies service, severity, search and UTC dates in a bounded Dashboard BFF GET', async () => {
     const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json(emptyPage))
     await showLogs(fetcher)
@@ -167,17 +302,12 @@ describe('operational log viewer', () => {
     expect(downloads).toEqual([{ href: blobUrl, download: 'dashboard-operational-logs.json' }])
     const [blob] = createObjectURL.mock.calls[0]
     expect(blob.type).toBe('application/json')
-    const json = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(String(reader.result))
-      reader.onerror = reject
-      reader.readAsText(blob)
-    })
+    const json = await readBlob(blob)
     expect(JSON.parse(json)).toEqual([gatewayLog])
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith(blobUrl))
   })
 
-  it.each([404, 501, 503])('shows unavailable for HTTP %i capability gaps', async (status) => {
+  it.each([404, 501, 503])('identifies HTTP %i as an unavailable endpoint', async (status) => {
     await showLogs(
       vi
         .fn<typeof fetch>()
@@ -186,7 +316,9 @@ describe('operational log viewer', () => {
         ),
     )
     expect(
-      await screen.findByText('Operational logs are unavailable through the Gateway.'),
+      await screen.findByText(
+        'The operational logs endpoint is not available through the Gateway yet.',
+      ),
     ).toBeVisible()
   })
 
@@ -208,4 +340,17 @@ describe('operational log viewer', () => {
       expect(screen.getByRole('button', { name: 'Refresh logs' })).toBeEnabled()
     },
   )
+
+  it('keeps a generic upstream 503 distinct from an unavailable logs endpoint', async () => {
+    await showLogs(
+      vi
+        .fn<typeof fetch>()
+        .mockImplementation(async () =>
+          Response.json({ error: { code: 'UPSTREAM_UNAVAILABLE' } }, { status: 503 }),
+        ),
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load operational logs.')
+    expect(screen.queryByText(/endpoint is not available/)).not.toBeInTheDocument()
+    expect(screen.queryByText('No operational logs match these filters.')).not.toBeInTheDocument()
+  })
 })

@@ -1,8 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
 import { ApiError, apiMode } from '@/lib/api/client'
-import { dashboardLogsQuerySchema, type DashboardLogEntry } from './log-contracts'
+import { safeDiagnosticText } from './diagnostic-safety'
+import {
+  dashboardLogsQuerySchema,
+  operationalSeverity,
+  sanitizeLogEntry,
+  type DashboardLogEntry,
+} from './log-contracts'
 import { logDocumentParams, operationalLogsId } from './log-navigation'
 import { useDashboardLogsQuery } from './queries'
 import './api-operational-pages.css'
@@ -90,6 +96,8 @@ function OperationalLogViewer({ scope }: { scope: Scope }) {
     (query.error instanceof ApiError &&
       ([404, 501].includes(query.error.status ?? 0) || query.error.code === 'LOGS_UNAVAILABLE'))
   const nextCursor = query.data?.nextCursor
+  // Use the same redacted page for display, clipboard and file export.
+  const items = useMemo(() => query.data?.items.map(sanitizeLogEntry) ?? [], [query.data])
   const hasScope = Object.keys(scope).length > 0
 
   useEffect(() => {
@@ -108,7 +116,7 @@ function OperationalLogViewer({ scope }: { scope: Scope }) {
                 scope[key] && (
                   <div key={key}>
                     <dt>{label}</dt>
-                    <dd>{scope[key]}</dd>
+                    <dd>{safeDiagnosticText(scope[key])}</dd>
                   </div>
                 ),
             )}
@@ -143,6 +151,7 @@ function OperationalLogViewer({ scope }: { scope: Scope }) {
         <label>
           Severity
           <select
+            aria-describedby="logs-level-hint"
             value={draft.level}
             onChange={(event) => setDraft({ ...draft, level: event.target.value })}
           >
@@ -185,6 +194,10 @@ function OperationalLogViewer({ scope }: { scope: Scope }) {
         </label>
         <button className="button secondary">Apply log filters</button>
       </form>
+      <p id="logs-level-hint" className="api-note">
+        Severity matches either the emitted level or the operational severity. The list shows
+        operational severity first when available.
+      </p>
       <div className="logs-actions">
         <button
           className="button secondary"
@@ -195,8 +208,8 @@ function OperationalLogViewer({ scope }: { scope: Scope }) {
         </button>
         <button
           className="button secondary"
-          disabled={query.isError || !query.data?.items.length}
-          onClick={() => query.data && exportLogs(query.data.items)}
+          disabled={query.isError || !items.length}
+          onClick={() => exportLogs(items)}
         >
           Export loaded logs
         </button>
@@ -218,7 +231,7 @@ function OperationalLogViewer({ scope }: { scope: Scope }) {
         <p className="api-note" role="status">
           {apiMode !== 'api'
             ? 'Operational logs are unavailable in demo mode.'
-            : 'Operational logs are unavailable through the Gateway.'}
+            : 'The operational logs endpoint is not available through the Gateway yet.'}
         </p>
       ) : query.isPending ? (
         <p role="status">Loading operational logs…</p>
@@ -226,14 +239,19 @@ function OperationalLogViewer({ scope }: { scope: Scope }) {
         <p className="api-error-evidence" role="alert">
           Could not load operational logs. {query.error.message}
         </p>
-      ) : query.data.items.length ? (
-        <ul className="logs-list">
-          {query.data.items.map((entry, index) => (
-            <li key={`${entry.service}-${entry.timestamp}-${index}`}>
-              <LogRecord entry={entry} />
-            </li>
-          ))}
-        </ul>
+      ) : items.length ? (
+        <>
+          <p role="status" className="logs-count">
+            {items.length} {items.length === 1 ? 'entry' : 'entries'} on page {cursors.length + 1}
+          </p>
+          <ul className="logs-list">
+            {items.map((entry, index) => (
+              <li key={`${entry.service}-${entry.timestamp}-${index}`}>
+                <LogRecord entry={entry} />
+              </li>
+            ))}
+          </ul>
+        </>
       ) : (
         <p className="api-note" role="status">
           No operational logs match these filters.
@@ -266,37 +284,123 @@ function OperationalLogViewer({ scope }: { scope: Scope }) {
   )
 }
 
+const entryLabels = {
+  ...documentLabels,
+  errorCode: 'Error code',
+  stage: 'Stage',
+  attemptNumber: 'Attempt number',
+}
+
+const metadataLabels = {
+  commandName: 'Command',
+  executionStage: 'Execution stage',
+  finalCommandOutcome: 'Final command outcome',
+  parsedDeviceResultCode: 'Device result code',
+  FPLibErrorCode: 'FPLibErrorCode',
+  fpLibErrorCode: 'FPLibErrorCode',
+  FPException: 'FPException',
+  STE1: 'STE1',
+  ste1: 'STE1',
+  STE2: 'STE2',
+  ste2: 'STE2',
+  attemptNumber: 'Attempt number',
+  articleOrdinal: 'Item position',
+  sourceLineId: 'Source line ID',
+  vatClass: 'VAT class',
+  diagnosticEvent: 'Diagnostic event',
+  operation: 'Operation',
+  outcome: 'Outcome',
+  resultCode: 'Result code',
+  reason: 'Reason',
+  commandDurationMs: 'Command duration (ms)',
+  serializationSucceeded: 'Serialization succeeded',
+  transportInvoked: 'Transport invoked',
+  transportOutcome: 'Transport outcome',
+  transportReason: 'Transport reason',
+  httpStatusCode: 'HTTP status code',
+  parsed: 'Response parsed',
+  exceptionCategory: 'Exception category',
+  exceptionName: 'Exception name',
+  exceptionMessage: 'Exception message',
+  underlyingExceptionName: 'Underlying exception',
+  underlyingExceptionMessage: 'Underlying exception message',
+  operationalSeverity: 'Operational severity',
+  emittedLevel: 'Emitted level',
+}
+
+const deviceLabels = {
+  name: 'Name',
+  type: 'Type',
+  exceptionCategory: 'Exception category',
+  exceptionMessage: 'Exception message',
+  message: 'Message',
+  kind: 'Kind',
+  reason: 'Reason',
+  ste1: 'STE1',
+  ste2: 'STE2',
+  fpLibErrorCode: 'FPLibErrorCode',
+  resultCode: 'Result code',
+  httpStatus: 'HTTP status',
+  statusCode: 'Status code',
+}
+
+function LogFields({
+  values,
+  labels,
+}: {
+  values: Record<string, unknown>
+  labels: Record<string, string>
+}) {
+  const rows = entries(labels).map(([key, label]) => {
+    const value = values[key]
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')
+      return null
+    return (
+      <div key={key}>
+        <dt>{label}</dt>
+        <dd>{typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value}</dd>
+      </div>
+    )
+  })
+  return rows.some(Boolean) ? <dl className="logs-fields">{rows}</dl> : null
+}
+
 function LogRecord({ entry }: { entry: DashboardLogEntry }) {
-  const details = [
-    ...entries(documentLabels).map(([key, label]) => [label, entry[key]] as const),
-    ['Error code', entry.errorCode],
-    ['Stage', entry.stage],
-    ['Attempt number', entry.attemptNumber],
-  ] as const
+  const operational = operationalSeverity(entry)
+  const severity = operational ?? entry.level
+  const deviceError = entry.metadata?.deviceError
   return (
-    <details className="api-review-card">
+    <details className="api-review-card logs-record">
       <summary>
         <time dateTime={entry.timestamp}>{new Date(entry.timestamp).toLocaleString()}</time>
         <strong>{services[entry.service]}</strong>
-        {entry.level && <span>{levels[entry.level]}</span>}
+        {severity && (
+          <span className="logs-severity" data-severity={severity}>
+            {levels[severity]}
+          </span>
+        )}
+        {operational && entry.level && (
+          <span className="logs-emitted">Emitted {levels[entry.level]}</span>
+        )}
         <span className="logs-message">{entry.message}</span>
       </summary>
-      <dl>
-        {details.map(
-          ([label, value]) =>
-            value !== undefined && (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ),
-        )}
-      </dl>
+      <LogFields values={entry} labels={entryLabels} />
+      {entry.metadata && Object.keys(entry.metadata).length > 0 && (
+        <div className="logs-metadata">
+          <strong>Metadata</strong>
+          <LogFields values={entry.metadata} labels={metadataLabels} />
+          {deviceError && typeof deviceError === 'object' && !Array.isArray(deviceError) && (
+            <div className="logs-device-error">
+              <strong>Device error</strong>
+              <LogFields values={deviceError} labels={deviceLabels} />
+            </div>
+          )}
+        </div>
+      )}
       {entry.errorDetails != null && (
         <LogEvidence label="Error details" value={entry.errorDetails} />
       )}
       {entry.stackTrace && <LogEvidence label="Stack trace" value={entry.stackTrace} />}
-      {entry.metadata && <LogEvidence label="Metadata" value={entry.metadata} />}
       <button
         className="button secondary"
         onClick={async () => {
@@ -316,10 +420,10 @@ function LogRecord({ entry }: { entry: DashboardLogEntry }) {
 
 function LogEvidence({ label, value }: { label: string; value: unknown }) {
   return (
-    <div className="logs-evidence">
-      <strong>{label}</strong>
+    <details className="logs-evidence">
+      <summary>{label}</summary>
       <pre>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</pre>
-    </div>
+    </details>
   )
 }
 
