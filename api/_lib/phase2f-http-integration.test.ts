@@ -23,6 +23,7 @@ import {
 } from '../../src/features/api/__fixtures__/phase-3a-operational-incidents.dashboard'
 
 const browserOriginName = '127.0.0.1'
+const phase2fIntegrationEnabled = process.env.DASHBOARD_PHASE2F_HTTP_TEST === '1'
 const ids = {
   invoice: 'synthetic-invoice-request',
   creditNote: 'synthetic-credit-note-request',
@@ -444,29 +445,33 @@ async function loadPuppeteer() {
   }
 }
 
-beforeAll(async () => {
-  if (!(await stat(resolve(process.cwd(), 'dist/index.html')).catch(() => false))) {
-    throw new Error('Build the production dashboard first with `pnpm build` before this HTTP test.')
-  }
-  createUpstreamFixtures()
-  await startServers()
-  const puppeteer = await loadPuppeteer()
-  browser = await puppeteer.launch({
-    executablePath: process.env.CHROME_PATH ?? '/usr/bin/chromium',
-    headless: true,
-    args: ['--disable-gpu'],
-  })
-}, 30_000)
+if (phase2fIntegrationEnabled) {
+  beforeAll(async () => {
+    if (!(await stat(resolve(process.cwd(), 'dist/index.html')).catch(() => false))) {
+      throw new Error(
+        'Build the production dashboard first with `pnpm build` before this HTTP test.',
+      )
+    }
+    createUpstreamFixtures()
+    await startServers()
+    const puppeteer = await loadPuppeteer()
+    browser = await puppeteer.launch({
+      executablePath: process.env.CHROME_PATH ?? '/usr/bin/chromium',
+      headless: true,
+      args: ['--disable-gpu'],
+    })
+  }, 30_000)
 
-afterAll(async () => {
-  await browser?.close()
-  for (const server of [appServer, gatewayServer]) {
-    if (!server?.listening) continue
-    await new Promise<void>((resolveClose, rejectClose) =>
-      server.close((error) => (error ? rejectClose(error) : resolveClose())),
-    )
-  }
-}, 30_000)
+  afterAll(async () => {
+    await browser?.close()
+    for (const server of [appServer, gatewayServer]) {
+      if (!server?.listening) continue
+      await new Promise<void>((resolveClose, rejectClose) =>
+        server.close((error) => (error ? rejectClose(error) : resolveClose())),
+      )
+    }
+  }, 30_000)
+}
 
 async function browserRequest(path: string) {
   const page = await browser.newPage()
@@ -532,7 +537,7 @@ async function visitAppRoute(path: string) {
   }
 }
 
-describe('synthetic browser-to-BFF HTTP integration', () => {
+describe.skipIf(!phase2fIntegrationEnabled)('synthetic browser-to-BFF HTTP integration', () => {
   it('accepts legacy and enriched incidents over real loopback HTTP and renders safe diagnostics in Chromium', async () => {
     const path = '/api/dashboard?dashboardResource=operational-incidents&page=1&pageSize=8'
     const legacyPage = {
