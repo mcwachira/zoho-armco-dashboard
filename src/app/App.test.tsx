@@ -39,6 +39,20 @@ async function renderApp(path: string, authMode = 'development-mock') {
 }
 
 describe('application route smoke checks', () => {
+  it('uses ZohoArmco branding in the sidebar and login page', async () => {
+    vi.stubEnv('VITE_DATA_MODE', 'mock')
+    const { queryClient } = await renderApp('/overview')
+    await screen.findByRole('heading', { name: 'Overview' })
+    expect(document.querySelector('.sidebar .brand strong')).toHaveTextContent('ZohoArmco')
+    expect(document.querySelector('.sidebar .brand-mark')).toHaveTextContent('ZohoArmco Dashboard')
+    queryClient.clear()
+    cleanup()
+
+    await renderApp('/login')
+    await screen.findByRole('heading', { name: 'Fiscal operations' })
+    expect(document.querySelector('.login-brand strong')).toHaveTextContent('ZohoArmco')
+  }, 15_000)
+
   it.each([
     ['/invoices', '/api/dashboard/documents/invoices'],
     ['/invoices?id=fixture-invoice-42', '/api/dashboard/documents/invoices/fixture-invoice-42'],
@@ -52,6 +66,13 @@ describe('application route smoke checks', () => {
         await import('@/features/api/__fixtures__/document-fixtures')
       const { closedReceipt } = await import('@/features/api/__fixtures__/g03-receipt-fixtures')
       let reads = 0
+      let releaseRefresh!: () => void
+      const refreshResponse = new Promise<Response>((resolve) => {
+        releaseRefresh = () =>
+          resolve(
+            json({ error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Refresh unavailable' } }, 503),
+          )
+      })
       const json = (value: unknown, status = 200) =>
         new Response(JSON.stringify(value), {
           status,
@@ -66,11 +87,7 @@ describe('application route smoke checks', () => {
           })
         if (url.pathname === readPath) {
           reads += 1
-          if (reads > 1)
-            return json(
-              { error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Refresh unavailable' } },
-              503,
-            )
+          if (reads > 1) return refreshResponse
           if (readPath === '/api/device/g03/current-receipt') return json(closedReceipt)
           if (readPath === '/api/dashboard/documents/invoices/fixture-invoice-42')
             return json({
@@ -87,10 +104,14 @@ describe('application route smoke checks', () => {
       const { queryClient } = await renderApp(path, 'google-oidc')
       await waitFor(() => expect(reads).toBe(1))
       await waitFor(() => expect(queryClient.isFetching()).toBe(0), { timeout: 5000 })
-      await userEvent
-        .setup()
-        .click(screen.getByRole('button', { name: 'Refresh active middleware reads' }))
+      const refreshButton = screen.getByRole('button', {
+        name: 'Refresh active middleware reads',
+      })
+      await userEvent.setup().click(refreshButton)
+      expect(refreshButton).toBeDisabled()
       await waitFor(() => expect(reads).toBe(2))
+      releaseRefresh()
+      await waitFor(() => expect(refreshButton).toBeEnabled())
       expect(
         await screen.findByText(
           'Some dashboard reads could not be refreshed. Each page reports its data availability.',
@@ -334,12 +355,27 @@ describe('application route smoke checks', () => {
     const user = userEvent.setup()
     await renderApp('/overview')
 
-    await user.click(await screen.findByRole('link', { name: /Fiscalization/ }))
+    await user.click(await screen.findByRole('link', { name: /^Fiscalization$/ }))
 
     expect(
       await screen.findByRole('heading', { name: 'Fiscalization requests' }),
     ).toBeInTheDocument()
     expect(screen.getByText('DEMO ENVIRONMENT')).toBeInTheDocument()
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('provides the read-only queue page through authenticated navigation', async () => {
+    vi.stubEnv('VITE_DATA_MODE', 'mock')
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    await renderApp('/fiscalization-queue')
+
+    expect(await screen.findByRole('heading', { name: 'Fiscalization Queue' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Fiscalization Queue' })).toHaveAttribute(
+      'href',
+      '/fiscalization-queue',
+    )
+    expect(screen.getByText('Queue monitoring is unavailable in demo mode.')).toBeInTheDocument()
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
@@ -367,7 +403,7 @@ describe('application route smoke checks', () => {
     })
 
     expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Open user menu' }))
+    await user.click(screen.getByRole('button', { name: /open user menu/ }))
     await user.click(screen.getByRole('button', { name: /sign out/i }))
 
     await waitFor(() => expect(queryClient.getQueryData(privateRecordKey)).toBeUndefined())

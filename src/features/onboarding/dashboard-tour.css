@@ -1,17 +1,18 @@
+/* Hallmark · ZohoArmco · app · brand · full redesign */
+/* Critique · Keep focus on the current step without obscuring the register. */
 .dashboard-tour {
   position: fixed;
   z-index: 45;
   inset-inline-end: max(1rem, env(safe-area-inset-right));
   inset-block-end: max(1rem, env(safe-area-inset-bottom));
-  width: min(25rem, calc(100vw - 2rem));
+  width: min(25rem, calc(100% - 2rem));
   max-height: calc(100dvh - 2rem);
   overflow: auto;
-  padding: 0.9rem 1rem 1rem;
-  border: 1px solid var(--border-strong);
-  border-radius: 0.75rem;
+  padding: var(--space-sm) var(--space-md) var(--space-md);
+  border-radius: var(--radius-panel);
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 12px 40px #000a;
+  box-shadow: 0 8px 28px var(--shadow-ink);
 }
 
 .dashboard-tour-header,
@@ -19,25 +20,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.4rem;
+  gap: var(--space-xs);
 }
 
 .dashboard-tour-header span {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
 }
 
 .dashboard-tour h2 {
-  font-size: 1.125rem;
-  font-weight: 650;
-  margin: 0.25rem 0;
+  font-size: var(--text-lg);
+  text-wrap: balance;
+  font-weight: 700;
+  margin: var(--space-2xs) 0;
 }
 
 .dashboard-tour p {
   color: var(--text);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
-  margin: 0.35rem 0 0.9rem;
+  margin: var(--space-xs) 0 var(--space-md);
 }
 
 .dashboard-tour-actions {
@@ -54,4 +56,37 @@
   outline-offset: 4px;
   border-radius: 4px;
   scroll-margin-block-start: 5rem;
+}
+
+.dashboard-tour .icon-button {
+  width: 40px;
+  height: 40px;
+}
+.dashboard-tour .button {
+  min-height: 40px;
+  font-size: var(--text-sm);
+}
+.dashboard-tour .button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.dashboard-tour-header span {
+  font-weight: 600;
+  color: var(--green);
+}
+.dashboard-tour h2:focus-visible {
+  outline-offset: 2px;
+}
+@media (width < 48rem) {
+  .dashboard-tour-target {
+    scroll-margin-block-start: 8rem;
+  }
+  .dashboard-tour .button {
+    min-height: 44px;
+    padding-inline: var(--space-sm);
+  }
+}
+@media (height < 32rem) {
+  .dashboard-tour {
+    max-height: 65dvh;
+  }
 }

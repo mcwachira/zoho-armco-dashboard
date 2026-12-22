@@ -137,7 +137,7 @@ export function DashboardTour({ email, ref }: { email: string; ref: Ref<Dashboar
   const close = (outcome: 'completed' | 'dismissed') => {
     saveOutcome(preferenceKey, outcome)
     if (card.current?.contains(document.activeElement)) {
-      document.querySelector<HTMLElement>('[aria-label="Open user menu"]')?.focus()
+      document.querySelector<HTMLElement>('.user-trigger')?.focus()
     }
     setIndex(null)
   }

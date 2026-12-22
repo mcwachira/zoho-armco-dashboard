@@ -1,3 +1,4 @@
+/* Hallmark · ZohoArmco · brand · app · full redesign · fiscal request ledger */
 :root[data-theme='light'] {
   color-scheme: light;
   --bg: #f0f3f6;
@@ -5,7 +6,7 @@
   --surface-2: #f3f6f8;
   --surface-3: #e6edf2;
   --border: #c9d1da;
-  --border-strong: #8292a3;
+  --border-strong: #6d7e90;
   --text: #172431;
   --muted: #435366;
   --dim: #526377;
@@ -22,17 +23,17 @@
 
 :root {
   color-scheme: dark;
-  --green-surface: #e2f3e9;
-  --amber-surface: #fff2d5;
-  --red-surface: #fae8eb;
-  --blue-surface: #e6effa;
-  --purple-surface: #f0eafa;
-  --green-border: #94c1a9;
-  --amber-border: #c7a66a;
-  --red-border: #c88d96;
-  --blue-border: #8dabcc;
-  --purple-border: #aaa0ce;
-  --primary-ink: #08140e;
+  --green-surface: light-dark(#e2f3e9, #17372c);
+  --amber-surface: light-dark(#fff2d5, #342919);
+  --red-surface: light-dark(#fae8eb, #382126);
+  --blue-surface: light-dark(#e6effa, #182e42);
+  --purple-surface: light-dark(#f0eafa, #2b243e);
+  --green-border: light-dark(#94c1a9, #32614a);
+  --amber-border: light-dark(#c7a66a, #705125);
+  --red-border: light-dark(#c88d96, #74343e);
+  --blue-border: light-dark(#8dabcc, #2f5072);
+  --purple-border: light-dark(#aaa0ce, #544178);
+  --primary-ink: light-dark(#fff, #08140e);
   --focus-ring: light-dark(#165992, #64adf1);
   --chart-grid: light-dark(#c9d1da, #283039);
   --chart-tick: light-dark(#435366, #89939d);
@@ -75,7 +76,7 @@
 
   .topbar-right {
     flex-shrink: 0;
-    gap: 0.5rem;
+    gap: var(--space-xs);
   }
 
   .topbar .command-trigger {
@@ -117,7 +118,7 @@
   inset: 0.5rem auto auto 0.5rem;
   z-index: 100;
   transform: translateY(calc(-100% - 0.75rem));
-  padding: 0.65rem 1rem;
+  padding: 0.65rem var(--space-md);
   border-radius: 0.35rem;
   color: var(--text);
   background: var(--surface);

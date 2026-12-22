@@ -123,7 +123,7 @@ function recordCommandItems(items: Array<DashboardInvoiceItem | DashboardCreditN
     kind: 'api-record' as const,
     key: `middleware-${item.documentType}-${item.requestId}`,
     title: item.documentNumber ?? item.requestId,
-    detail: `${item.documentType === 'invoice' ? 'Invoice' : 'Credit note'} · ${item.zohoDocumentId} · ${item.requestId}`,
+    detail: `${item.documentType === 'invoice' ? 'Invoice' : 'Credit note'}, ${item.zohoDocumentId}, ${item.requestId}`,
     requestId: item.requestId,
     documentType: item.documentType,
     status: item.fiscalizationStatus,
@@ -205,7 +205,7 @@ export function CommandPalette({
               kind: 'submission' as const,
               key: `submission-${submission.id}`,
               title: submission.documentNumber,
-              detail: `${submission.type} · ${submission.customer} · ${submission.id}`,
+              detail: `${submission.type}, ${submission.customer}, ${submission.id}`,
               submission,
             }))
         : []
@@ -257,6 +257,13 @@ export function CommandPalette({
 
   useEffect(() => setActiveIndex(0), [query])
 
+  useEffect(() => {
+    if (open)
+      document
+        .getElementById(`command-option-${activeIndex}`)
+        ?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, activeIndex])
+
   const select = (item: CommandItem) => {
     if (item.kind === 'route') {
       navigate(item.path)
@@ -291,6 +298,7 @@ export function CommandPalette({
         className="command-trigger"
         type="button"
         aria-haspopup="dialog"
+        aria-expanded={open}
         aria-label="Search dashboard. Press Control or Command plus K."
         onClick={() => setOpen(true)}
       >
@@ -325,7 +333,10 @@ export function CommandPalette({
               onKeyDown={(event) => {
                 if (event.key === 'Tab') {
                   event.preventDefault()
-                  inputRef.current?.focus()
+                  const input = inputRef.current
+                  if (document.activeElement === input)
+                    event.currentTarget.querySelector<HTMLButtonElement>('.command-esc')?.focus()
+                  else input?.focus()
                 }
               }}
             >
@@ -362,7 +373,12 @@ export function CommandPalette({
                   autoComplete="off"
                   spellCheck={false}
                 />
-                <button type="button" className="command-esc" onClick={close}>
+                <button
+                  type="button"
+                  className="command-esc"
+                  aria-label="Close search (Esc)"
+                  onClick={close}
+                >
                   Esc
                 </button>
               </div>
@@ -396,6 +412,7 @@ export function CommandPalette({
                       key={item.key}
                       type="button"
                       role="option"
+                      tabIndex={-1}
                       aria-selected={activeIndex === index}
                       className={`command-option ${activeIndex === index ? 'is-active' : ''}`}
                       onMouseEnter={() => setActiveIndex(index)}

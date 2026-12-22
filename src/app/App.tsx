@@ -1,4 +1,5 @@
 ﻿import {
+  Fragment,
   createContext,
   useContext,
   useEffect,
@@ -89,6 +90,7 @@ import {
 import { ApiRequests } from '@/features/api/ApiRequests'
 import { ApiSystemHealth } from '@/features/api/ApiSystemHealth'
 import { ApiDocuments } from '@/features/api/ApiDocuments'
+import { FiscalizationQueue } from '@/features/api/FiscalizationQueue'
 import { G03Device, G03PreflightWarning } from '@/features/api/G03Device'
 import { ApiOperationCollection, ApiReconciliation } from '@/features/api/ApiOperations'
 
@@ -98,6 +100,7 @@ const nav: { label: string; path: string; icon: LucideIcon }[] = [
   { label: 'Credit notes', path: '/credit-notes', icon: FileText },
   { label: 'Fiscalization', path: '/fiscalization', icon: FileCheck2 },
   { label: 'Requests', path: '/requests', icon: FileClock },
+  { label: 'Fiscalization Queue', path: '/fiscalization-queue', icon: Clock3 },
   { label: 'G03 Device', path: '/device', icon: MonitorCog },
   { label: 'Writeback', path: '/writeback', icon: RefreshCw },
   { label: 'Monitoring', path: '/monitoring', icon: Activity },
@@ -107,6 +110,12 @@ const nav: { label: string; path: string; icon: LucideIcon }[] = [
   { label: 'Pending operations', path: '/operations', icon: Clock3 },
   { label: 'System health', path: '/health', icon: Activity },
 ]
+const navigationGroups: Record<string, string> = {
+  '/overview': 'Workspace',
+  '/fiscalization': 'Execution',
+  '/monitoring': 'Review',
+  '/events': 'System',
+}
 const routeNames: Record<string, string> = {
   '/overview': 'Overview',
   '/invoices': 'Invoice register',
@@ -117,6 +126,7 @@ const routeNames: Record<string, string> = {
   '/operations': 'Pending operations',
   '/fiscalization': 'Fiscalization',
   '/requests': 'Fiscalization requests',
+  '/fiscalization-queue': 'Fiscalization Queue',
   '/device': 'G03 Device',
   '/writeback': 'Zoho writeback',
   '/monitoring': 'Monitoring',
@@ -192,7 +202,7 @@ function exportSubmissions(rows: Submission[]) {
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `zoho-amarco-demo-${new Date().toISOString().slice(0, 10)}.csv`
+  anchor.download = `zohoarmco-demo-${new Date().toISOString().slice(0, 10)}.csv`
   anchor.click()
   window.setTimeout(() => URL.revokeObjectURL(url), 1_000)
 }
@@ -243,6 +253,29 @@ function Shell() {
   const [mobileNav, setMobileNav] = useState(false)
   const sidebarCollapsed = collapsed && !mobileNav
   const [userOpen, setUserOpen] = useState(false)
+  const accountRef = useRef<HTMLDivElement>(null)
+  const accountButtonRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!userOpen) return
+    const closeOutside = (event: Event) => {
+      if (event.target instanceof Node && !accountRef.current?.contains(event.target))
+        setUserOpen(false)
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setUserOpen(false)
+        accountButtonRef.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('focusin', closeOutside)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('focusin', closeOutside)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [userOpen])
   const tourRef = useRef<DashboardTourControls>(null)
   const tourEmail =
     auth.sessionState === 'active' && loc.pathname !== '/login' ? auth.user?.email : undefined
@@ -250,10 +283,15 @@ function Shell() {
   const [refreshed, setRefreshed] = useState<Date | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [globalRange, setGlobalRange] = useState<GlobalDateRange>('24h')
-  const navigationRef = useRef<HTMLElement>(null)
+  const navigationRef = useRef<HTMLDivElement>(null)
   const mobileMenuRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!mobileNav) return
+    const desktop = window.matchMedia?.('(min-width: 60rem)')
+    const closeOnDesktop = () => {
+      if (desktop?.matches) setMobileNav(false)
+    }
+    desktop?.addEventListener?.('change', closeOnDesktop)
     const navigation = navigationRef.current
     const focusable = () =>
       Array.from(
@@ -280,6 +318,7 @@ function Shell() {
     document.addEventListener('keydown', keydown)
     return () => {
       document.removeEventListener('keydown', keydown)
+      desktop?.removeEventListener?.('change', closeOnDesktop)
       mobileMenuRef.current?.focus()
     }
   }, [mobileNav])
@@ -328,6 +367,7 @@ function Shell() {
       if (hasActiveError) {
         toast.error(
           'Some dashboard reads could not be refreshed. Each page reports its data availability.',
+          { duration: 10_000 },
         )
         return
       }
@@ -339,23 +379,31 @@ function Shell() {
       setRefreshing(false)
     }
   }
-  const sidebarClass = `sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNav ? 'mobile-open' : ''}`
+  const sidebarClass = `sidebar ${sidebarCollapsed ? 'collapsed' : ''} ${mobileNav ? 'mobile-open' : 'is-closed'}`
   return (
     <div className="app-frame">
       <a className="skip-dashboard" href="#dashboard-content">
         Skip to main content
       </a>
-      <aside className={sidebarClass} id="dashboard-navigation" ref={navigationRef}>
+      <div
+        className={sidebarClass}
+        id="dashboard-navigation"
+        ref={navigationRef}
+        aria-label="Dashboard navigation"
+        role={mobileNav ? 'dialog' : 'complementary'}
+        aria-modal={mobileNav || undefined}
+      >
         <div className="brand">
           <div className="brand-mark">
+            <span className="sr-only">ZohoArmco Dashboard</span>
             <Activity size={19} />
           </div>
           {!sidebarCollapsed && (
             <div>
               <strong>
-                zoho<span>amarco</span>
+                Zoho<span>Armco</span>
               </strong>
-              <small>OPERATIONS</small>
+              <small>Dashboard</small>
             </div>
           )}
           <button
@@ -366,24 +414,38 @@ function Shell() {
           >
             <ChevronLeft size={16} />
           </button>
+          {mobileNav && (
+            <button
+              type="button"
+              className="icon-button nav-close"
+              aria-label="Dismiss navigation"
+              onClick={() => setMobileNav(false)}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          )}
         </div>
-        <div className="workspace-label">WORKSPACE</div>
         <nav className="side-nav" aria-label="Main navigation">
           {nav.map((item) => (
-            <NavLink
-              onClick={() => setMobileNav(false)}
-              title={item.label}
-              aria-label={item.label}
-              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
-              to={item.path}
-              key={item.path}
-            >
-              <item.icon size={18} aria-hidden="true" />
-              <span>{item.label}</span>
-              {item.path === '/monitoring' && apiMode === 'mock' && (
-                <span className="nav-count">2</span>
+            <Fragment key={item.path}>
+              {navigationGroups[item.path] && (
+                <div className="workspace-label">{navigationGroups[item.path]}</div>
               )}
-            </NavLink>
+              <NavLink
+                onClick={() => setMobileNav(false)}
+                title={item.label}
+                aria-label={item.label}
+                className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+                to={item.path}
+                key={item.path}
+              >
+                <item.icon size={18} aria-hidden="true" />
+                <span>{item.label}</span>
+                {item.path === '/monitoring' && apiMode === 'mock' && (
+                  <span className="nav-count">2</span>
+                )}
+              </NavLink>
+            </Fragment>
           ))}
         </nav>
         <div className="sidebar-bottom">
@@ -403,6 +465,7 @@ function Shell() {
             className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
             to="/settings"
             title="Settings"
+            aria-label="Settings"
           >
             <SettingsIcon size={18} />
             <span>Settings</span>
@@ -428,15 +491,16 @@ function Shell() {
             )}
           </div>
         </div>
-      </aside>
+      </div>
       {mobileNav && (
         <button
           className="mobile-scrim"
+          tabIndex={-1}
           onClick={() => setMobileNav(false)}
           aria-label="Close navigation"
         />
       )}
-      <div className="main-column">
+      <div className="main-column" inert={mobileNav}>
         <header className="topbar">
           <div className="topbar-left">
             <button
@@ -449,10 +513,10 @@ function Shell() {
             >
               <Menu size={19} />
             </button>
-            <div className="crumb">
+            <div className="crumb" role="navigation" aria-label="Breadcrumb">
               <span>Workspace</span>
               <ChevronRight size={13} />
-              <strong>{title}</strong>
+              <strong aria-current="page">{title}</strong>
             </div>
           </div>
           <div className="topbar-right">
@@ -474,27 +538,27 @@ function Shell() {
                 <option value="30d">Last 30 days</option>
               </select>
             </label>
-            <span className="environment">
-              <i />
-              {apiMode === 'mock' ? 'DEMO ENVIRONMENT' : 'API MODE'}
-            </span>
-            <span
-              className={apiMode === 'api' ? 'api-indicator is-live' : 'api-indicator'}
-              title={
-                apiMode === 'api'
-                  ? 'API mode; each module reports its verified data availability.'
-                  : 'Middleware reads are disabled in mock mode.'
-              }
-            >
-              <span className="api-dot" />
-              {apiMode === 'mock'
-                ? 'Mock data'
-                : auth.sessionState === 'active'
-                  ? 'Authenticated API'
-                  : auth.sessionState === 'loading'
-                    ? 'Checking session'
-                    : 'API data unavailable'}
-            </span>
+            <div className="shell-status">
+              <span className="environment">
+                {apiMode === 'mock' ? 'DEMO ENVIRONMENT' : 'API mode'}
+              </span>
+              <span
+                className={apiMode === 'api' ? 'api-indicator is-live' : 'api-indicator'}
+                title={
+                  apiMode === 'api'
+                    ? 'API mode; each module reports its verified data availability.'
+                    : 'Middleware reads are disabled in mock mode.'
+                }
+              >
+                {apiMode === 'mock'
+                  ? 'Mock data'
+                  : auth.sessionState === 'active'
+                    ? 'Authenticated API'
+                    : auth.sessionState === 'loading'
+                      ? 'Checking session'
+                      : 'API data unavailable'}
+              </span>
+            </div>
             <button
               className="refresh-button"
               onClick={refresh}
@@ -505,7 +569,7 @@ function Shell() {
               <RefreshCw size={14} />
               <span>{refreshing ? 'Refreshing…' : 'Refresh'}</span>
             </button>
-            <span className="last-refresh">
+            <span className="last-refresh" role="status">
               {apiMode === 'mock'
                 ? 'Demo snapshot loaded'
                 : refreshed
@@ -517,10 +581,12 @@ function Shell() {
               isDemo={apiMode === 'mock'}
               allowApiRead={apiMode === 'api' && auth.sessionState === 'active'}
             />
-            <div className="popover-wrap">
+            <div className="popover-wrap" ref={accountRef}>
               <button
                 className="user-trigger"
-                aria-label="Open user menu"
+                ref={accountButtonRef}
+                aria-controls={userOpen ? 'dashboard-account' : undefined}
+                aria-label={`${avatarLabel} open user menu`}
                 aria-expanded={userOpen}
                 onClick={() => setUserOpen(!userOpen)}
               >
@@ -528,7 +594,12 @@ function Shell() {
                 <ChevronDown size={14} />
               </button>
               {userOpen && (
-                <div className="popover user-pop">
+                <div
+                  className="popover user-pop"
+                  id="dashboard-account"
+                  role="group"
+                  aria-label="Account"
+                >
                   <strong>{auth.user?.name ?? 'Guest operator'}</strong>
                   <small>{auth.user?.email ?? 'No active session'}</small>
                   <hr />
@@ -619,6 +690,14 @@ function Shell() {
                 }
               />
               <Route
+                path="/fiscalization-queue"
+                element={
+                  <Protected>
+                    <FiscalizationQueue />
+                  </Protected>
+                }
+              />
+              <Route
                 path="/device"
                 element={
                   <Protected>
@@ -663,9 +742,7 @@ function Shell() {
             </Routes>
           </DashboardRangeContext.Provider>
           <footer className="footer">
-            <span>
-              ZohoAmarco Operations <b>·</b> Dashboard v0.1.0
-            </span>
+            <span>ZohoArmco Dashboard v0.1.0</span>
             <span>Middleware remains the source of truth</span>
           </footer>
         </main>
@@ -1389,7 +1466,7 @@ function SubmissionTable({
                       {s.cuReceiptNumber ? (
                         <span className="mono">{s.cuReceiptNumber}</span>
                       ) : (
-                        <span className="muted">—</span>
+                        <span className="muted">(none)</span>
                       )}
                     </td>
                   )}
@@ -1677,7 +1754,7 @@ function MockFiscalization() {
           <span>
             Showing{' '}
             <b>
-              {filtered.length ? (page - 1) * pageSize + 1 : 0}–
+              {filtered.length ? (page - 1) * pageSize + 1 : 0} to{' '}
               {Math.min(page * pageSize, filtered.length)}
             </b>{' '}
             of <b>{filtered.length}</b>
@@ -1749,7 +1826,6 @@ function DetailDrawer({ item, onClose }: { item: Submission; onClose: () => void
       >
         <div className="drawer-head">
           <div>
-            <span className="eyebrow">SUBMISSION DETAIL</span>
             <h2>{item.documentNumber}</h2>
           </div>
           <button className="icon-button" onClick={onClose} aria-label="Close detail">
@@ -2343,7 +2419,6 @@ function WritebackDrawer({ item, onClose }: { item: Submission; onClose: () => v
       >
         <div className="drawer-head">
           <div>
-            <span className="eyebrow">WRITEBACK DETAIL</span>
             <h2>{item.documentNumber}</h2>
           </div>
           <button className="icon-button" onClick={onClose} aria-label="Close">
@@ -2811,13 +2886,13 @@ function SettingsPage() {
                 Simulate session expiry
               </button>
               <button
-                className="button secondary"
+                className="button secondary nowrap"
                 onClick={() => {
                   auth.markUnauthorized()
                   window.location.href = '/login?reason=unauthorized'
                 }}
               >
-                Simulate unauthorized state
+                Simulate unauthorized
               </button>
             </div>
           )}
@@ -2870,19 +2945,15 @@ function Login() {
       <div className="login-art">
         <div className="login-brand">
           <div className="brand-mark">
+            <span className="sr-only">ZohoArmco Dashboard</span>
             <Activity size={19} />
           </div>
           <strong>
-            zoho<span>amarco</span>
+            Zoho<span>Armco</span>
           </strong>
         </div>
         <div className="login-copy">
-          <span className="eyebrow">FISCAL OPERATIONS</span>
-          <h1>
-            Every transaction.
-            <br />
-            In clear view.
-          </h1>
+          <h1>Fiscal operations</h1>
           <p>
             Monitor fiscalization activity, service health and receipt writeback from one
             operational workspace.
@@ -2897,8 +2968,7 @@ function Login() {
           </div>
         </div>
         <div className="login-footer">
-          ZOHOAMARCO OPERATIONS ·{' '}
-          {auth.adapter === 'development-mock' ? 'DEMO WORKSPACE' : 'SECURE WORKSPACE'}
+          {auth.adapter === 'development-mock' ? 'Demo workspace' : 'Secure workspace'}
         </div>
       </div>
       <div className="login-form-area">
@@ -2906,10 +2976,9 @@ function Login() {
           <div className="login-icon">
             <ShieldCheck size={21} />
           </div>
-          <span className="eyebrow">WELCOME BACK</span>
           <h2>Sign in to your workspace</h2>
           <p>Dashboard sign-in uses its own Google OIDC session.</p>
-          <div className="auth-note">
+          <div className="auth-note" role="status" id="session-message">
             <CircleHelp size={15} />
             <span>{sessionMessage}</span>
           </div>
@@ -2920,6 +2989,8 @@ function Login() {
           )}
           <button
             className="button primary full"
+            aria-describedby="session-message"
+            aria-busy={signingIn}
             disabled={
               signingIn || auth.adapter === 'unconfigured' || auth.sessionState === 'unavailable'
             }

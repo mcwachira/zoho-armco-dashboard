@@ -67,7 +67,8 @@ export function NotificationCenter({
 
   useEffect(() => {
     if (!open) return
-    const closeOnOutside = (event: PointerEvent) => {
+    rootRef.current?.querySelector<HTMLButtonElement>('.notification-close')?.focus()
+    const closeOnOutside = (event: Event) => {
       if (event.target instanceof Node && !rootRef.current?.contains(event.target)) setOpen(false)
     }
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -75,9 +76,11 @@ export function NotificationCenter({
         closePanel()
       }
     }
+    document.addEventListener('focusin', closeOnOutside)
     document.addEventListener('pointerdown', closeOnOutside)
     document.addEventListener('keydown', closeOnEscape)
     return () => {
+      document.removeEventListener('focusin', closeOnOutside)
       document.removeEventListener('pointerdown', closeOnOutside)
       document.removeEventListener('keydown', closeOnEscape)
     }
@@ -100,6 +103,7 @@ export function NotificationCenter({
         aria-label={unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-controls={open ? 'dashboard-notifications' : undefined}
         onClick={() => setOpen((value) => !value)}
       >
         <Bell size={17} aria-hidden="true" />
@@ -113,6 +117,7 @@ export function NotificationCenter({
         {open && (
           <motion.section
             className="notification-popover"
+            id="dashboard-notifications"
             role="dialog"
             aria-label="Operational notifications"
             initial={{ opacity: 0, y: -5, scale: 0.985 }}
@@ -140,16 +145,8 @@ export function NotificationCenter({
                 <X size={16} />
               </button>
             </header>
-            {isDemo && (
-              <div className="notification-demo">
-                <span /> DEMO ALERTS · SAMPLE DATA
-              </div>
-            )}
-            {!isDemo && (
-              <div className="notification-demo">
-                <span /> LIVE MANUAL-REVIEW ALERTS
-              </div>
-            )}
+            {isDemo && <div className="notification-demo">Demo alerts (sample data)</div>}
+            {!isDemo && <div className="notification-demo">Live manual-review alerts</div>}
             {!isDemo && !allowApiRead ? (
               <div className="notification-empty" role="status">
                 Sign in to view authorized dashboard notifications.
@@ -181,7 +178,7 @@ export function NotificationCenter({
                         <small>{alert.detail}</small>
                         <time dateTime={alert.at}>{ago(alert.at)}</time>
                       </span>
-                      {!isRead && <span className="notification-unread-dot" aria-label="Unread" />}
+                      {!isRead && <span className="notification-unread">Unread</span>}
                     </button>
                   )
                 })}
@@ -209,7 +206,7 @@ export function NotificationCenter({
                   navigate('/monitoring')
                 }}
               >
-                View activity <span aria-hidden="true">→</span>
+                View activity
               </button>
             </footer>
           </motion.section>

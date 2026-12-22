@@ -1,0 +1,344 @@
+/* Hallmark · ZohoArmco · brand · app · full redesign · fiscal request ledger */
+html,
+body {
+  overflow-x: clip;
+}
+html {
+  scroll-padding-block-start: 80px;
+  scrollbar-color: var(--border-strong) var(--surface);
+}
+body {
+  font-size: var(--text-md);
+  line-height: 1.5;
+  caret-color: var(--green);
+  accent-color: var(--green);
+}
+::selection {
+  background: var(--green-surface);
+  color: var(--text);
+}
+h1,
+h2,
+h3,
+h4 {
+  min-width: 0;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+  line-height: 1.25;
+}
+a {
+  text-underline-offset: 0.2em;
+}
+.page-wrap a:not(.button, .nav-link, .stat-card):hover,
+.page-wrap p a,
+.request-scope-note a {
+  text-decoration: underline;
+}
+:focus-visible {
+  outline: 3px solid var(--focus-ring) !important;
+  outline-offset: 2px;
+}
+:is(input, select, textarea, [role='region']):focus-visible {
+  outline-offset: -2px;
+}
+main.page-wrap {
+  padding: var(--space-lg) var(--gutter) var(--space-xl);
+  max-width: var(--workspace-width);
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+.page-wrap .page-heading {
+  align-items: center;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+  margin-bottom: var(--space-md);
+}
+.page-wrap .page-heading > div:first-child {
+  flex: 1 1 21rem;
+  min-width: 0;
+}
+.page-wrap .page-heading h1 {
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+.page-wrap .page-heading p {
+  max-width: 72ch;
+  margin-top: var(--space-2xs);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+.page-wrap .page-heading .button,
+.page-wrap .button,
+.button {
+  font-size: var(--text-sm);
+  min-height: 36px;
+  height: auto;
+  font-weight: 600;
+  padding: var(--space-xs) var(--space-sm);
+  line-height: 1.4;
+  border-radius: var(--radius-control);
+  gap: var(--space-xs);
+  white-space: normal;
+  text-wrap: pretty;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.button :is(svg, img) {
+  flex: none;
+}
+body .button.secondary {
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+.button.primary {
+  background: var(--green);
+  border-color: var(--green);
+  color: var(--primary-ink);
+}
+body .button.primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--green), var(--text) 16%);
+}
+.button:active:not(:disabled),
+.icon-button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.button:disabled,
+button.icon-button:disabled {
+  color: var(--muted);
+  background: var(--surface-2);
+  border-color: var(--border);
+  cursor: not-allowed;
+  opacity: 0.78;
+}
+.page-wrap :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  border-color: var(--border-strong);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 36px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+.page-wrap :is(input, textarea)::placeholder {
+  color: var(--dim);
+  opacity: 1;
+}
+.page-wrap :is(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--green);
+  min-width: 18px;
+  min-height: 18px;
+  vertical-align: middle;
+}
+.page-wrap :where(label, dt, dd, p, [role='alert'], [role='status']) {
+  overflow-wrap: anywhere;
+}
+.page-wrap :is(table, time, dd, .badge, .stat-value) {
+  font-variant-numeric: tabular-nums;
+}
+.page-wrap .panel {
+  border-radius: var(--radius-panel);
+  box-shadow: none;
+}
+.panel-heading {
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+.page-wrap .panel-heading h2 {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.page-wrap .panel-heading p,
+.page-wrap .panel-link {
+  font-size: var(--text-sm);
+}
+.page-wrap .badge {
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  font-weight: 600;
+  max-width: 100%;
+  padding: var(--space-2xs) var(--space-xs);
+  border-radius: 4px;
+  text-transform: none;
+}
+.page-wrap .badge.good,
+.page-wrap .badge.success {
+  background: var(--green-surface);
+  color: var(--green);
+}
+.page-wrap .badge.warn,
+.page-wrap .badge.warning {
+  background: var(--amber-surface);
+  color: var(--amber);
+}
+.page-wrap .badge.bad {
+  background: var(--red-surface);
+}
+.page-wrap .badge i {
+  display: none;
+}
+.page-wrap > :is(p[role='alert'], p[role='status']):not(.api-source-note) {
+  background: var(--surface);
+  padding: var(--space-md);
+  border-radius: var(--radius-panel);
+  margin: var(--space-md) 0;
+}
+.page-wrap > p[role='alert'] {
+  color: var(--red);
+}
+.page-wrap :is(.table-scroll, .document-table-scroll) {
+  overscroll-behavior-x: contain;
+  max-width: 100%;
+  scrollbar-gutter: stable;
+}
+.page-wrap summary {
+  cursor: pointer;
+  padding-block: var(--space-xs);
+  font-weight: 600;
+}
+.page-wrap summary::marker {
+  color: var(--green);
+}
+
+/* The same record is used for disclosure, copy and export. */
+.api-operational-logs h2 {
+  font-size: var(--text-lg);
+  margin-bottom: var(--space-md);
+}
+.api-operational-logs .logs-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: end;
+  border: 0;
+  padding: var(--space-md);
+  gap: var(--space-sm);
+  background: var(--surface-2);
+}
+.logs-filters label {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2xs);
+  font-size: var(--text-xs);
+}
+.logs-filters :is(input, select) {
+  background: var(--surface);
+  padding: var(--space-2xs) var(--space-xs);
+  width: 100%;
+  border: 1px solid var(--border-strong);
+}
+.logs-actions {
+  margin-block: var(--space-sm);
+  font-size: var(--text-sm);
+}
+.logs-actions label {
+  cursor: pointer;
+  padding-block: var(--space-xs);
+}
+.logs-count,
+.logs-emitted,
+.logs-record time {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.logs-list .logs-record {
+  padding: var(--space-sm) 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--text-sm);
+  min-width: 0;
+}
+.logs-record[open] > summary {
+  margin-bottom: var(--space-xs);
+}
+.logs-record summary:hover {
+  background: var(--surface-2);
+}
+.logs-message {
+  display: block;
+  font-weight: 400;
+  margin-top: var(--space-xs);
+}
+.logs-severity {
+  color: var(--blue);
+  font-weight: 600;
+}
+.logs-severity[data-severity='error'] {
+  color: var(--red);
+}
+.logs-severity[data-severity='warning'] {
+  color: var(--amber);
+}
+.api-operational-logs .logs-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0;
+}
+.api-operational-logs .logs-fields > div {
+  display: block;
+}
+.logs-fields dt {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.logs-fields dd {
+  overflow-wrap: anywhere;
+}
+.logs-metadata,
+.logs-evidence pre {
+  padding: var(--space-md);
+  background: var(--surface-2);
+  margin: var(--space-sm) 0;
+}
+.logs-list,
+.logs-list li {
+  min-width: 0;
+}
+.logs-evidence pre {
+  max-height: 18rem;
+  overflow: auto;
+  font: var(--text-xs)/1.6 var(--font-code);
+}
+.logs-record .button {
+  margin-top: var(--space-xs);
+}
+@media (width < 48rem) {
+  html {
+    scroll-padding-block-start: 120px;
+  }
+}
+@media (width < 40rem) {
+  .page-wrap .page-heading h1 {
+    font-size: var(--text-xl);
+  }
+  .page-wrap :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+    font-size: var(--text-md);
+  }
+  .page-wrap
+    :is(.button, .icon-button, select, textarea, input:not([type='checkbox'], [type='radio'])) {
+    min-height: 44px;
+  }
+  .logs-actions {
+    align-items: stretch;
+  }
+  .logs-actions .button {
+    flex: 1 1 auto;
+  }
+  .logs-record time {
+    display: block;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}

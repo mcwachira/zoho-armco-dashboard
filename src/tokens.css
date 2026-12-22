@@ -1,0 +1,33 @@
+/* Hallmark · ZohoArmco · brand · app · full redesign · fiscal request ledger */
+/* Brand scale for the application shell, registers and evidence drawers. */
+:root {
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.2rem;
+  --text-xl: 1.44rem;
+  --text-2xl: 1.728rem;
+  --font-code: ui-monospace, SFMono-Regular, Consolas, monospace;
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --workspace-width: 1440px;
+  --gutter: var(--space-lg);
+  --overlay: rgb(5 12 21 / 64%);
+  --shadow-ink: light-dark(rgb(17 38 58 / 13%), rgb(0 0 0 / 38%));
+  --danger-fill: #912c38;
+  --danger-hover: #76232c;
+  --danger-ink: #fff;
+}
+@media (width < 60rem) {
+  :root {
+    --gutter: var(--space-md);
+  }
+}
