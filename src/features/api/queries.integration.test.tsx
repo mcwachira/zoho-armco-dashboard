@@ -261,3 +261,127 @@ describe('Overview calendar input transport', () => {
     }
   })
 })
+
+describe('document fiscalization request supplements', () => {
+  it.each(['invoice', 'credit_note'] as const)(
+    'returns a matching %s request and uses its existing cached detail route',
+    async (documentType) => {
+      vi.stubEnv('DEV', false)
+      vi.stubEnv('VITE_DATA_MODE', 'api')
+      const fixtures = await import('./mock-api-fixtures')
+      const detail =
+        documentType === 'invoice'
+          ? Object.values(fixtures.mockInvoiceDetails)[0]!
+          : Object.values(fixtures.mockCreditNoteDetails)[0]!
+      const requestId = detail.request.requestId
+      const zohoDocumentId = detail.request.zohoDocumentId
+      const fetchSpy = vi
+        .fn()
+        .mockResolvedValue(new Response(JSON.stringify(detail), { status: 200 }))
+      vi.stubGlobal('fetch', fetchSpy)
+      const { useDashboardFiscalizationRequestSupplement } = await import('./queries')
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const { result, unmount } = renderHook(
+        () =>
+          useDashboardFiscalizationRequestSupplement({
+            documentType,
+            zohoDocumentId,
+            requestId,
+          }),
+        { wrapper: createQueryWrapper(queryClient) },
+      )
+      await waitFor(() => expect(result.current.status).toBe('available'))
+      expect(result.current).toMatchObject({
+        status: 'available',
+        request: { requestId, documentType, zohoDocumentId },
+        error: null,
+      })
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+      expect(fetchSpy).toHaveBeenCalledWith(
+        `/api/dashboard/${documentType === 'invoice' ? 'invoice' : 'credit-note'}?id=${requestId}`,
+        expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
+      )
+      unmount()
+      queryClient.clear()
+    },
+  )
+
+  it('does not fetch when the selected document has no associated fiscalization request', async () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DATA_MODE', 'api')
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    const { useDashboardFiscalizationRequestSupplement } = await import('./queries')
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { result, unmount } = renderHook(
+      () =>
+        useDashboardFiscalizationRequestSupplement({
+          documentType: 'invoice',
+          zohoDocumentId: 'zoho-document-1',
+          requestId: null,
+        }),
+      { wrapper: createQueryWrapper(queryClient) },
+    )
+    expect(result.current).toEqual({ status: 'not-associated', request: null, error: null })
+    expect(fetchSpy).not.toHaveBeenCalled()
+    unmount()
+    queryClient.clear()
+  })
+
+  it('returns an explicit identity mismatch instead of combining unrelated request evidence', async () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DATA_MODE', 'api')
+    const fixtures = await import('./mock-api-fixtures')
+    const detail = Object.values(fixtures.mockInvoiceDetails)[0]!
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValue(new Response(JSON.stringify(detail), { status: 200 }))
+    vi.stubGlobal('fetch', fetchSpy)
+    const { useDashboardFiscalizationRequestSupplement } = await import('./queries')
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { result, unmount } = renderHook(
+      () =>
+        useDashboardFiscalizationRequestSupplement({
+          documentType: 'invoice',
+          zohoDocumentId: 'a-different-zoho-document',
+          requestId: detail.request.requestId,
+        }),
+      { wrapper: createQueryWrapper(queryClient) },
+    )
+    await waitFor(() => expect(result.current.status).toBe('identity-mismatch'))
+    expect(result.current.request).toBeNull()
+    expect(result.current.error?.message).toContain('identity does not match')
+    unmount()
+    queryClient.clear()
+  })
+
+  it('reports supplement failure without turning it into source-document failure', async () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DATA_MODE', 'api')
+    const fetchSpy = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: { code: 'UPSTREAM_UNAVAILABLE', message: 'Unavailable' } }),
+        {
+          status: 503,
+        },
+      ),
+    )
+    vi.stubGlobal('fetch', fetchSpy)
+    const { useDashboardFiscalizationRequestSupplement } = await import('./queries')
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { result, unmount } = renderHook(
+      () =>
+        useDashboardFiscalizationRequestSupplement({
+          documentType: 'credit_note',
+          zohoDocumentId: 'zoho-credit-note-1',
+          requestId: 'credit-note-request-1',
+        }),
+      { wrapper: createQueryWrapper(queryClient) },
+    )
+    await waitFor(() => expect(result.current.status).toBe('unavailable'))
+    expect(result.current.request).toBeNull()
+    expect(result.current.error).toMatchObject({ status: 503, code: 'UPSTREAM_UNAVAILABLE' })
+    unmount()
+    queryClient.clear()
+  })
+})

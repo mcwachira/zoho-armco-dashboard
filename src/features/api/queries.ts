@@ -27,7 +27,9 @@ import {
   dashboardWritebacksUnavailableSchema,
 } from './schemas'
 import type {
+  DashboardCreditNoteDetail,
   DashboardCreditNoteState,
+  DashboardInvoiceDetail,
   DashboardInvoiceReconciliationStatus,
   DashboardInvoiceStatus,
   DashboardInvoiceTransmissionStatus,
@@ -145,13 +147,22 @@ function useDashboardRead<T>(
   path: string | (() => string),
   schema: ZodType<T>,
   enabled = true,
+  pollingEnabled = true,
 ) {
   return withFreshness(
     useQuery({
       queryKey,
       queryFn: ({ signal }) =>
         getDashboardJson(typeof path === 'function' ? path() : path, schema, signal),
-      ...queryOptions(enabled, true),
+      ...(pollingEnabled
+        ? queryOptions(enabled, true)
+        : {
+            enabled: (apiMode === 'api' || localMockApiEnabled) && enabled,
+            staleTime: Math.min(60_000, refreshIntervalMs),
+            refetchInterval: false,
+            retry: false,
+            refetchOnWindowFocus: false,
+          }),
     }),
   )
 }
@@ -200,12 +211,13 @@ export function useDashboardCreditNoteListQuery(
   return withFreshness(result)
 }
 
-export function useDashboardInvoiceDetailQuery(requestId: string) {
+export function useDashboardInvoiceDetailQuery(requestId: string, pollingEnabled = true) {
   return useDashboardRead(
     apiQueryKeys.dashboardInvoice(requestId),
     `/api/dashboard/invoice${toQueryString({ id: requestId })}`,
     dashboardInvoiceDetailBrowserSchema,
     Boolean(requestId),
+    pollingEnabled,
   )
 }
 
@@ -238,13 +250,73 @@ export function useDashboardDocumentDetailQuery(
   )
 }
 
-export function useDashboardCreditNoteDetailQuery(requestId: string) {
+export function useDashboardCreditNoteDetailQuery(requestId: string, pollingEnabled = true) {
   return useDashboardRead(
     apiQueryKeys.dashboardCreditNote(requestId),
     `/api/dashboard/credit-note${toQueryString({ id: requestId })}`,
     dashboardCreditNoteDetailBrowserSchema,
     Boolean(requestId),
+    pollingEnabled,
   )
+}
+
+export type DashboardFiscalizationRequestSupplement =
+  | { status: 'not-associated'; request: null; error: null }
+  | { status: 'loading'; request: null; error: null }
+  | {
+      status: 'available'
+      request: DashboardInvoiceDetail['request'] | DashboardCreditNoteDetail['request']
+      error: null
+    }
+  | { status: 'unavailable' | 'identity-mismatch'; request: null; error: Error }
+
+/**
+ * Optionally supplement document detail with the already-authorized fiscalization
+ * request detail. Identity is checked against the source document before evidence
+ * is returned. The request uses the shared cache key and does not poll.
+ */
+export function useDashboardFiscalizationRequestSupplement({
+  documentType,
+  zohoDocumentId,
+  requestId,
+}: {
+  documentType: DocumentKind
+  zohoDocumentId: string
+  requestId: string | null | undefined
+}): DashboardFiscalizationRequestSupplement {
+  const invoice = useDashboardInvoiceDetailQuery(
+    documentType === 'invoice' ? (requestId ?? '') : '',
+    false,
+  )
+  const creditNote = useDashboardCreditNoteDetailQuery(
+    documentType === 'credit_note' ? (requestId ?? '') : '',
+    false,
+  )
+
+  if (!requestId) return { status: 'not-associated', request: null, error: null }
+  const query = documentType === 'invoice' ? invoice : creditNote
+  if (query.isError) {
+    return {
+      status: 'unavailable',
+      request: null,
+      error: query.error instanceof Error ? query.error : new Error('Request detail unavailable.'),
+    }
+  }
+  if (!query.data) return { status: 'loading', request: null, error: null }
+
+  const request = query.data.request
+  if (
+    request.requestId !== requestId ||
+    request.documentType !== documentType ||
+    request.zohoDocumentId !== zohoDocumentId
+  ) {
+    return {
+      status: 'identity-mismatch',
+      request: null,
+      error: new Error('Fiscalization request identity does not match the selected document.'),
+    }
+  }
+  return { status: 'available', request, error: null }
 }
 
 export function useDashboardOverviewQuery(params: DashboardOverviewParams, enabled = true) {

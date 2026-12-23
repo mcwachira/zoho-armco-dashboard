@@ -32,6 +32,7 @@ import {
 import { DocumentDetailView, DocumentStatus, RelatedInvoice } from './DocumentDetailView'
 import { writebackOperationSchema } from './operation-contracts'
 import { ZohoBooksLink } from './ZohoBooksLink'
+import { useDashboardFiscalizationRequestSupplement } from './queries'
 import { ReceiptReconciliation, ReconciliationBadge } from './ReceiptReconciliation'
 import {
   receiptReconciliationStatuses,
@@ -142,6 +143,11 @@ export function ApiDocuments({
     enabled: apiMode === 'api' && !!id && validId,
     retry: false,
     refetchInterval: false,
+  })
+  const requestSupplement = useDashboardFiscalizationRequestSupplement({
+    documentType: kind,
+    zohoDocumentId: id,
+    requestId: detail.data?.fiscalizationRequest?.requestId,
   })
   const query = id ? detail : list
   const invalid = id ? !validId : !validation.success
@@ -354,6 +360,7 @@ export function ApiDocuments({
             data={detail.data}
             kind={kind}
             writebackOperation={relatedWriteback}
+            fiscalizationRequestSupplement={requestSupplement}
           />
         ) : !id && list.data ? (
           <>

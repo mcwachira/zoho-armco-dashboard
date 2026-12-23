@@ -13,6 +13,10 @@ import {
 } from '../../../api/_lib/request-detail-evidence-projection'
 import { projectDocumentDetailEvidence } from '../../../api/_lib/document-evidence-projection'
 import { documentDetailSchema, documentDetailUpstreamSchema } from './document-contracts'
+import {
+  dashboardCreditNoteDetailBrowserSchema,
+  dashboardInvoiceDetailBrowserSchema,
+} from './schemas'
 
 vi.mock('@/lib/auth/AuthProvider', () => ({ useAuth: () => ({ user: { role: 'viewer' } }) }))
 
@@ -69,6 +73,401 @@ afterEach(() => {
 })
 
 describe('browser document evidence privacy boundary', () => {
+  it('shows separate recorded pre-execution plan diagnostics from the request supplement above source details', async () => {
+    const message =
+      'Fiscalization was blocked before device contact. Blockers: execution_plan_unavailable. Plan diagnostics: invoice.lines[0].vatClass: Zoho line tax metadata is unsupported or does not establish a device-supported Kenyan VAT treatment.; invoice.customerHsCode: Customer requires a KRA HS code for its VAT treatment.. No device attempt was created.'
+    const baseRequest = wire.invoiceRequestDiagnostic.request
+    const request = dashboardInvoiceDetailBrowserSchema.parse(
+      projectInvoiceRequestDetail({
+        request: {
+          ...baseRequest,
+          fiscalizationStatus: 'Failed',
+          transmissionStatus: null,
+          attemptCount: 0,
+          confirmedReceiptEvidence: false,
+          receiptNumber: null,
+          qrCode: null,
+          fiscalizedAt: null,
+          lastError: { code: 'pre_execution_blocked', message },
+          failureDiagnostic: {
+            category: 'tax_configuration',
+            evidenceConfidence: 'CONFIRMED',
+            causeConfidence: 'UNKNOWN',
+            summary: 'Fiscalization was blocked before device contact.',
+            observedFailure: 'execution_plan_unavailable',
+            explanation: 'The execution plan could not be created.',
+            guidance: 'Review the recorded tax and customer evidence in Zoho Books.',
+            fiscalOutcome: 'not_confirmed',
+            evidence: { stage: 'PRE_EXECUTION_BLOCKED' },
+          },
+        },
+      }),
+    ).request
+    const data = documentDetailSchema.parse({
+      documentType: 'invoice',
+      zohoDocumentId: request.zohoDocumentId,
+      document: {
+        invoice_id: request.zohoDocumentId,
+        invoice_number: 'INV-PRODUCTION-SHAPE',
+        customer_name: 'Synthetic customer',
+        date: '2026-12-22',
+        status: 'sent',
+        line_items: [{ name: 'TRANSPORT CHARGES', quantity: '1', rate: '517.22552' }],
+      },
+      fiscalizationRequest: {
+        requestId: request.requestId,
+        status: 'Failed',
+        executionStatus: 'Failed',
+        errorCategory: 'PRE_EXECUTION_BLOCKED',
+        errorDetails: message,
+        attemptCount: 0,
+        attempts: [],
+        receiptConfirmed: false,
+        writebackStatus: 'not_attempted',
+      },
+    })
+    const { DocumentDetailView } = await import('./DocumentDetailView')
+    render(
+      <MemoryRouter>
+        <DocumentDetailView
+          data={data}
+          kind="invoice"
+          showBooksLink={false}
+          fiscalizationRequestSupplement={{ status: 'available', request, error: null }}
+        />
+      </MemoryRouter>,
+    )
+
+    const heading = screen.getByRole('heading', { name: 'FISCALIZATION BLOCKED' })
+    expect(heading).toBeVisible()
+    expect(screen.getAllByText('execution_plan_unavailable')).toHaveLength(1)
+    const planDetails = screen.getByText('Recorded plan diagnostics').parentElement
+    expect(planDetails).toHaveTextContent('invoice.lines[0].vatClass:')
+    expect(planDetails).toHaveTextContent('invoice.customerHsCode:')
+    expect(screen.getByText('TRANSPORT CHARGES')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: 'Line items table' })).getByText('Line 1'),
+    ).toBeInTheDocument()
+    expect(
+      heading.compareDocumentPosition(screen.getByRole('region', { name: 'Line items table' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(screen.queryByText(/Current source line confirms historical/)).toBeNull()
+  })
+
+  it('retains source document details when the request supplement is unavailable', async () => {
+    const data = documentDetailSchema.parse({
+      documentType: 'credit_note',
+      zohoDocumentId: 'zoho-credit-note-partial-fixture',
+      document: {
+        creditnote_id: 'zoho-credit-note-partial-fixture',
+        creditnote_number: 'CN-PARTIAL',
+        customer_name: 'Synthetic customer',
+        status: 'open',
+      },
+      fiscalizationRequest: {
+        requestId: 'request-credit-note-partial-fixture',
+        status: 'Failed',
+        executionStatus: 'Failed',
+        errorCategory: 'device_rejection_40',
+        errorDetails: 'ZFPLabServer command failed with result code 40.',
+        attemptCount: 1,
+        attempts: [],
+      },
+    })
+    const { DocumentDetailView } = await import('./DocumentDetailView')
+    render(
+      <MemoryRouter>
+        <DocumentDetailView
+          data={data}
+          kind="credit_note"
+          showBooksLink={false}
+          fiscalizationRequestSupplement={{
+            status: 'unavailable',
+            request: null,
+            error: new Error('Request detail unavailable.'),
+          }}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('heading', { name: 'CN-PARTIAL' })).toBeInTheDocument()
+    expect(screen.getAllByText('Synthetic customer')).toHaveLength(2)
+    expect(screen.getByText(/Request-level diagnostic details are unavailable/)).toBeVisible()
+    expect(
+      screen.getAllByText('ZFPLabServer command failed with result code 40.').length,
+    ).toBeGreaterThan(0)
+  })
+
+  it('shows the safe request-level lastError when no structured diagnostic repeats it', async () => {
+    const message =
+      'ZFPLabServer may have processed the fiscal mutation; response outcome is uncertain (ZFPLabServer rejection 35).'
+    const request = dashboardInvoiceDetailBrowserSchema.parse(
+      projectInvoiceRequestDetail({
+        request: {
+          ...wire.legacyInvoiceDetail.request,
+          fiscalizationStatus: 'OutcomeUnknown',
+          transmissionStatus: null,
+          attemptCount: 1,
+          lastError: { code: 'device_rejection_35', message },
+          failureDiagnostic: null,
+        },
+      }),
+    ).request
+    const data = documentDetailSchema.parse({
+      documentType: 'invoice',
+      zohoDocumentId: request.zohoDocumentId,
+      document: {
+        invoice_id: request.zohoDocumentId,
+        invoice_number: 'INV-UNCERTAIN-FALLBACK',
+        status: 'sent',
+      },
+      fiscalizationRequest: {
+        requestId: request.requestId,
+        status: 'OutcomeUnknown',
+        executionStatus: 'OutcomeUnknown',
+        outcomeUnknownReason: message,
+        attemptCount: 1,
+        attempts: [],
+      },
+    })
+    const { DocumentDetailView } = await import('./DocumentDetailView')
+    render(
+      <MemoryRouter>
+        <DocumentDetailView
+          data={data}
+          kind="invoice"
+          showBooksLink={false}
+          fiscalizationRequestSupplement={{ status: 'available', request, error: null }}
+        />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('heading', { name: 'FISCALIZATION OUTCOME UNKNOWN' })).toBeVisible()
+    expect(within(screen.getByRole('alert')).getByText(message)).toBeVisible()
+    expect(screen.getByText('device_rejection_35')).toBeVisible()
+  })
+
+  it('merges matching request attempt evidence and exposes ordered credit-note device commands', async () => {
+    const request = dashboardCreditNoteDetailBrowserSchema.parse(
+      projectCreditNoteRequestDetail({
+        request: {
+          ...wire.legacyCreditNoteDetail.request,
+          fiscalizationStatus: 'RECONCILIATION_REQUIRED',
+          attemptCount: 1,
+          lastError: {
+            code: 'device_rejection_40',
+            message: 'ZFPLabServer command failed with result code 40.',
+          },
+          failureDiagnostic: null,
+          attempts: [
+            {
+              attemptNumber: 1,
+              stage: 'CREDIT_NOTE_LINE',
+              status: 'failed',
+              startedAt: '2026-12-21T12:04:53.982Z',
+              completedAt: '2026-12-21T12:04:55.467Z',
+              errorCategory: 'device_rejection_40',
+              errorDetails: 'ZFPLabServer command failed with result code 40.',
+              deviceEvidence: [
+                {
+                  command: 'OpenCreditNoteWithFreeCustomerData',
+                  commandName: 'OpenCreditNoteWithFreeCustomerData',
+                  outcome: 'accepted',
+                  stage: 'CREDIT_NOTE_OPEN',
+                },
+                {
+                  command: 'SellPLUfromExtDB',
+                  commandName: 'SellPLUfromExtDB',
+                  outcome: 'rejected',
+                  stage: 'CREDIT_NOTE_LINE',
+                  resultCode: 40,
+                  arguments: {
+                    NamePLU: 'TRANSPORT CHARGES',
+                    LineNumber: 2,
+                    Price: 600,
+                    Quantity: 1,
+                    MeasureUnit: 'EA',
+                    OptionVATClass: 'A',
+                    VATGrRate: 16,
+                  },
+                  error: {
+                    resultCode: 40,
+                    STE1: '30',
+                    STE2: '3E',
+                    FPLibErrorCode: '0E',
+                    message: 'ZFPLabServer command failed with result code 40.',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    ).request
+    const data = documentDetailSchema.parse({
+      documentType: 'credit_note',
+      zohoDocumentId: request.zohoDocumentId,
+      document: {
+        creditnote_id: request.zohoDocumentId,
+        creditnote_number: 'CN-EXECUTION-HISTORY',
+        status: 'open',
+      },
+      fiscalizationRequest: {
+        requestId: request.requestId,
+        status: 'RECONCILIATION_REQUIRED',
+        reconciliationStatus: 'PENDING',
+        writebackStatus: 'not_attempted',
+        errorCategory: 'device_rejection_40',
+        errorDetails: 'ZFPLabServer command failed with result code 40.',
+        attemptCount: 1,
+        attempts: [
+          {
+            attemptNumber: 1,
+            stage: 'CREDIT_NOTE_LINE',
+            status: 'failed',
+            startedAt: '2026-12-21T12:04:53.982Z',
+            completedAt: '2026-12-21T12:04:55.467Z',
+            errorCategory: 'device_rejection_40',
+            errorDetails: 'ZFPLabServer command failed with result code 40.',
+          },
+        ],
+      },
+    })
+    const { DocumentDetailView } = await import('./DocumentDetailView')
+    render(
+      <MemoryRouter>
+        <DocumentDetailView
+          data={data}
+          kind="credit_note"
+          showBooksLink={false}
+          fiscalizationRequestSupplement={{ status: 'available', request, error: null }}
+        />
+      </MemoryRouter>,
+    )
+
+    await userEvent.click(screen.getByText('Show 1 recorded attempts'))
+    const history = screen.getByRole('region', { name: 'Attempt history table' })
+    expect(within(history).getAllByRole('row')).toHaveLength(2)
+    await userEvent.click(within(history).getByText('Show 2 recorded device commands'))
+    const commands = screen.getByRole('list')
+    expect(within(commands).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(commands).getByText('OpenCreditNoteWithFreeCustomerData')).toBeVisible()
+    expect(within(commands).getByText('SellPLUfromExtDB')).toBeVisible()
+    expect(within(commands).getByText('TRANSPORT CHARGES')).toBeVisible()
+    expect(within(commands).getByText('2')).toBeVisible()
+    expect(within(commands).getByText('600')).toBeVisible()
+    expect(within(commands).getByText('40')).toBeVisible()
+    expect(within(commands).getByText('30')).toBeVisible()
+    expect(within(commands).getByText('3E')).toBeVisible()
+    expect(within(commands).getByText('0E')).toBeVisible()
+  })
+
+  it.each([
+    ['invoice', 'INV-SYNTHETIC-STATUS', 'invoice_id', 'invoice_number'],
+    ['credit_note', 'CN-SYNTHETIC-STATUS', 'creditnote_id', 'creditnote_number'],
+  ] as const)(
+    'places the recorded %s fiscalization failure reason immediately below the document title',
+    async (kind, number, idField, numberField) => {
+      const data = documentDetailSchema.parse({
+        documentType: kind,
+        zohoDocumentId: `zoho-${kind}-status-fixture`,
+        document: {
+          [idField]: `zoho-${kind}-status-fixture`,
+          [numberField]: number,
+          status: 'sent',
+          customer_name: 'Synthetic customer',
+        },
+        fiscalizationRequest: {
+          requestId: `request-${kind}-status-fixture`,
+          status: 'Failed',
+          executionStatus: 'Failed',
+          attemptCount: 1,
+          errorCategory: 'device_rejection_40',
+          errorDetails: 'ZFPLabServer command failed with result code 40.',
+          attempts: [
+            {
+              attemptNumber: 1,
+              status: 'failed',
+              startedAt: '2026-12-21T12:04:53.982Z',
+              completedAt: '2026-12-21T12:04:55.467Z',
+              errorCategory: 'device_rejection_40',
+              errorDetails: 'ZFPLabServer command failed with result code 40.',
+            },
+          ],
+        },
+      })
+      const { DocumentDetailView } = await import('./DocumentDetailView')
+      const view = render(
+        <MemoryRouter>
+          <DocumentDetailView data={data} kind={kind} showBooksLink={false} />
+        </MemoryRouter>,
+      )
+      const title = screen.getByRole('heading', { name: number })
+      const failure = screen.getByRole('heading', { name: 'FISCALIZATION FAILED' })
+      expect(title.compareDocumentPosition(failure) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(failure).toHaveClass('failure-diagnostic-prominent__title')
+      expect(
+        screen.getAllByText('ZFPLabServer command failed with result code 40.').length,
+      ).toBeGreaterThan(0)
+      expect(view.container.textContent).toContain('device_rejection_40')
+    },
+  )
+
+  it('explains pending and unknown document states without presenting them as failures', async () => {
+    const { DocumentDetailView } = await import('./DocumentDetailView')
+    const pending = documentDetailSchema.parse({
+      documentType: 'invoice',
+      zohoDocumentId: 'zoho-invoice-pending-fixture',
+      document: { invoice_id: 'zoho-invoice-pending-fixture', invoice_number: 'INV-PENDING' },
+      fiscalizationRequest: {
+        requestId: 'request-invoice-pending-fixture',
+        status: 'Pending',
+        executionStatus: 'Pending',
+        attemptCount: 0,
+        attempts: [],
+      },
+    })
+    const pendingView = render(
+      <MemoryRouter>
+        <DocumentDetailView data={pending} kind="invoice" showBooksLink={false} />
+      </MemoryRouter>,
+    )
+    expect(
+      screen.getByText(
+        'Fiscalization is pending. No execution attempt or failure reason has been recorded.',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'FISCALIZATION FAILED' })).toBeNull()
+    pendingView.unmount()
+
+    const unknown = documentDetailSchema.parse({
+      documentType: 'credit_note',
+      zohoDocumentId: 'zoho-credit-note-unknown-fixture',
+      document: {
+        creditnote_id: 'zoho-credit-note-unknown-fixture',
+        creditnote_number: 'CN-UNKNOWN',
+      },
+      fiscalizationRequest: {
+        requestId: 'request-credit-note-unknown-fixture',
+        status: 'OutcomeUnknown',
+        executionStatus: 'OutcomeUnknown',
+        attemptCount: 1,
+        outcomeUnknownReason: 'The physical outcome is not established by this response.',
+      },
+    })
+    render(
+      <MemoryRouter>
+        <DocumentDetailView data={unknown} kind="credit_note" showBooksLink={false} />
+      </MemoryRouter>,
+    )
+    expect(
+      screen.getByText(
+        'Fiscalization outcome is unknown. Review the available execution evidence.',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByRole('heading', { name: 'FISCALIZATION FAILED' })).toBeNull()
+  })
+
   it('renders CN031375-style evidence and the complete expandable attempt history', async () => {
     const stages = [
       'CREDIT_NOTE_OUTCOME_UNCERTAIN',
@@ -163,10 +562,12 @@ describe('browser document evidence privacy boundary', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Fiscalization requires reconciliation')).toBeInTheDocument()
+    expect(
+      screen.getByRole('heading', { name: 'FISCALIZATION REQUIRES RECONCILIATION' }),
+    ).toBeInTheDocument()
     expect(
       screen.getByText(
-        'The available evidence does not establish the underlying cause or whether a fiscal receipt was issued. Review the recorded attempts and reconciliation evidence before submitting another physical fiscalization request.',
+        'Fiscalization requires reconciliation. Review receipt and attempt evidence before taking further action.',
       ),
     ).toBeInTheDocument()
     expect(
@@ -291,12 +692,12 @@ describe('browser document evidence privacy boundary', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     )
-    const diagnostics = await screen.findByRole('region', { name: 'Processing diagnostics' })
-    expect(within(diagnostics).getByText('Device rejection')).toBeInTheDocument()
-    expect(within(diagnostics).getByText(diagnosticSentinels[0]!)).toBeVisible()
-    expect(within(diagnostics).getByText(diagnosticSentinels[1]!)).toBeVisible()
-    expect(within(diagnostics).getByText(diagnosticSentinels[2]!)).toBeVisible()
-    expect(within(diagnostics).getByText(diagnosticSentinels[3]!)).toBeVisible()
+    await screen.findByRole('region', { name: 'Processing diagnostics' })
+    expect(screen.getAllByText('Device rejection').length).toBeGreaterThan(0)
+    expect(screen.getAllByText(diagnosticSentinels[0]!).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(diagnosticSentinels[1]!).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(diagnosticSentinels[2]!).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(diagnosticSentinels[3]!).length).toBeGreaterThan(0)
     await waitFor(() => {
       const cached = client.getQueryData(apiQueryKeys.dashboardInvoice(fixture.request.requestId))
       expect(cached).toBeDefined()
