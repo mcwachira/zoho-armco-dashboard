@@ -234,13 +234,7 @@ export const dashboardInvoiceItemSchema = z
 
 export const dashboardInvoicePageSchema = dashboardPageSchema(dashboardInvoiceItemSchema)
 const dashboardInvoiceItemBrowserSchema = dashboardInvoiceItemSchema.extend({
-  lastError: z
-    .object({
-      code: safeRecordedErrorCategorySchema.nullable(),
-      message: safeRecordedErrorMessageSchema.nullable(),
-    })
-    .strict()
-    .nullable(),
+  lastError: safeRequestLastErrorSchema.nullable(),
 })
 export const dashboardInvoicePageBrowserSchema = dashboardPageSchema(
   dashboardInvoiceItemBrowserSchema,
