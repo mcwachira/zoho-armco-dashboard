@@ -26,6 +26,7 @@ import {
   useDashboardInvoiceListQuery,
 } from '@/features/api/queries'
 import type { DashboardCreditNoteItem, DashboardInvoiceItem } from '@/features/api/schemas'
+import { documentRoutePath } from '@/features/api/document-routes'
 import './global-ux.css'
 
 const destinations = [
@@ -114,9 +115,16 @@ type CommandItem =
       title: string
       detail: string
       requestId: string
+      zohoDocumentId: string
       documentType: 'invoice' | 'credit_note'
       status: string
     }
+
+export function apiRecordDocumentPath(
+  item: Pick<DashboardInvoiceItem | DashboardCreditNoteItem, 'documentType' | 'zohoDocumentId'>,
+) {
+  return documentRoutePath(item.documentType, item.zohoDocumentId) ?? '/fiscalization'
+}
 
 function recordCommandItems(items: Array<DashboardInvoiceItem | DashboardCreditNoteItem>) {
   return items.map((item) => ({
@@ -125,6 +133,7 @@ function recordCommandItems(items: Array<DashboardInvoiceItem | DashboardCreditN
     title: item.documentNumber ?? item.requestId,
     detail: `${item.documentType === 'invoice' ? 'Invoice' : 'Credit note'}, ${item.zohoDocumentId}, ${item.requestId}`,
     requestId: item.requestId,
+    zohoDocumentId: item.zohoDocumentId,
     documentType: item.documentType,
     status: item.fiscalizationStatus,
   }))
@@ -268,9 +277,7 @@ export function CommandPalette({
     if (item.kind === 'route') {
       navigate(item.path)
     } else if (item.kind === 'api-record') {
-      navigate('/fiscalization', {
-        state: { requestId: item.requestId, documentType: item.documentType },
-      })
+      navigate(apiRecordDocumentPath(item))
     } else if (onSelectSubmission) {
       onSelectSubmission(item.submission)
     } else {

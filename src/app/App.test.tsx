@@ -327,7 +327,7 @@ describe('application route smoke checks', () => {
     ['/reconciliation', 'CU/KRA Reconciliation'],
     ['/events', 'Derived operational events'],
     ['/operations', 'Pending operations'],
-    ['/fiscalization', 'Fiscalization'],
+    ['/fiscalization', 'Fiscalization workspace'],
     ['/requests', 'Fiscalization requests'],
     ['/device', 'G03 Device'],
     ['/writeback', 'Writeback'],

@@ -93,6 +93,7 @@ import { ApiDocuments } from '@/features/api/ApiDocuments'
 import { FiscalizationQueue } from '@/features/api/FiscalizationQueue'
 import { G03Device, G03PreflightWarning } from '@/features/api/G03Device'
 import { ApiOperationCollection, ApiReconciliation } from '@/features/api/ApiOperations'
+import { documentRoutePath } from '@/features/api/document-routes'
 
 const nav: { label: string; path: string; icon: LucideIcon }[] = [
   { label: 'Overview', path: '/overview', icon: LayoutDashboard },
@@ -1444,7 +1445,17 @@ function SubmissionTable({
                     <FileText size={14} />
                   </span>
                   <div>
-                    <strong>{s.documentNumber}</strong>
+                    {documentRoutePath(s.type, s.documentId) ? (
+                      <Link
+                        className="document-number"
+                        to={documentRoutePath(s.type, s.documentId)!}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {s.documentNumber}
+                      </Link>
+                    ) : (
+                      <strong>{s.documentNumber}</strong>
+                    )}
                     <small>
                       {s.type} · {s.id}
                     </small>
@@ -1826,7 +1837,15 @@ function DetailDrawer({ item, onClose }: { item: Submission; onClose: () => void
       >
         <div className="drawer-head">
           <div>
-            <h2>{item.documentNumber}</h2>
+            {documentRoutePath(item.type, item.documentId) ? (
+              <h2>
+                <Link to={documentRoutePath(item.type, item.documentId)!}>
+                  {item.documentNumber}
+                </Link>
+              </h2>
+            ) : (
+              <h2>{item.documentNumber}</h2>
+            )}
           </div>
           <button className="icon-button" onClick={onClose} aria-label="Close detail">
             <X size={18} />
@@ -2361,7 +2380,17 @@ function WritebackTable({
                     <FileText size={14} />
                   </span>
                   <div>
-                    <strong>{s.documentNumber}</strong>
+                    {documentRoutePath(s.type, s.documentId) ? (
+                      <Link
+                        className="document-number"
+                        to={documentRoutePath(s.type, s.documentId)!}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        {s.documentNumber}
+                      </Link>
+                    ) : (
+                      <strong>{s.documentNumber}</strong>
+                    )}
                     <small>{s.type}</small>
                   </div>
                 </div>
@@ -2419,7 +2448,15 @@ function WritebackDrawer({ item, onClose }: { item: Submission; onClose: () => v
       >
         <div className="drawer-head">
           <div>
-            <h2>{item.documentNumber}</h2>
+            {documentRoutePath(item.type, item.documentId) ? (
+              <h2>
+                <Link to={documentRoutePath(item.type, item.documentId)!}>
+                  {item.documentNumber}
+                </Link>
+              </h2>
+            ) : (
+              <h2>{item.documentNumber}</h2>
+            )}
           </div>
           <button className="icon-button" onClick={onClose} aria-label="Close">
             <X size={18} />
