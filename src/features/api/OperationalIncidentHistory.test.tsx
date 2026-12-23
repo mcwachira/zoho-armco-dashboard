@@ -105,6 +105,10 @@ describe('operational email history', () => {
     await userEvent.click(invoice)
     const invoiceRecord = within(invoice.closest('details')!)
     expect(invoiceRecord.getByText('Fixture delivery error')).toBeVisible()
+    expect(invoiceRecord.getByRole('link', { name: 'Open invoice details' })).toHaveAttribute(
+      'href',
+      '/invoices?id=9000000000000001',
+    )
     expect(invoiceRecord.getByRole('link', { name: 'Execution details' })).toHaveAttribute(
       'href',
       '/requests?kind=invoice&id=request-invoice-fixture',
@@ -122,6 +126,11 @@ describe('operational email history', () => {
     expect(
       within(creditNote.closest('details')!).getByRole('link', { name: 'Open in Books' }),
     ).toHaveAttribute('href', 'https://books.zoho.com/app/941141787#/creditnotes/9000000000000002')
+    expect(
+      within(creditNote.closest('details')!).getByRole('link', {
+        name: 'Open credit note details',
+      }),
+    ).toHaveAttribute('href', '/credit-notes?id=9000000000000002')
     expect(fetcher).toHaveBeenCalledOnce()
     expect(fetcher.mock.calls[0]?.[0]).toBe(
       '/api/dashboard?dashboardResource=operational-incidents&page=1&pageSize=8',

@@ -52,6 +52,49 @@ const invoice = {
 const invoiceZohoId = '903000000000072368'
 
 describe('authenticated operational views', () => {
+  it('shows available pre-execution failure evidence in the fiscalization workspace row', async () => {
+    vi.stubEnv('DEV', false)
+    vi.stubEnv('VITE_DATA_MODE', 'api')
+    const { mockInvoices } = await import('./mock-api-fixtures')
+    const invoice = {
+      ...mockInvoices[0]!,
+      documentNumber: 'INV-PRE-EXEC-001',
+      fiscalizationStatus: 'Failed' as const,
+      transmissionStatus: null,
+      attemptCount: 0,
+      confirmedReceiptEvidence: false,
+      receiptNumber: null,
+      lastError: {
+        code: 'pre_execution_blocked',
+        message:
+          'Fiscalization was blocked before device contact. Blockers: execution_plan_unavailable. Plan diagnostics: invoice.lines[0].vatClass: Zoho line tax metadata is unsupported or does not establish a device-supported Kenyan VAT treatment.; invoice.customerHsCode: Customer requires a KRA HS code for its VAT treatment.. No device attempt was created.',
+      },
+    }
+    const fetch = vi.fn(async (path: string) => {
+      if (path.startsWith('/api/dashboard/invoices?'))
+        return jsonResponse({ page: 1, pageSize: 25, total: 1, items: [invoice] })
+      return jsonResponse({ page: 1, pageSize: 25, total: 0, items: [] })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const { ApiFiscalization } = await import('./ApiOperationalPages')
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter>
+          <ApiFiscalization range="24h" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+    const document = await screen.findByRole('link', {
+      name: 'Open invoice details for INV-PRE-EXEC-001',
+    })
+    const row = document.closest('tr')!
+    expect(within(row).getByText(/invoice\.lines\[0\]\.vatClass:/)).toBeInTheDocument()
+    expect(within(row).getByText(/1 more recorded issue in details/)).toBeInTheDocument()
+    expect(within(row).getByText('No transmission attempt recorded')).toBeInTheDocument()
+  })
+
   it('prominently shows persisted credit-note rejection details and failed-attempt timing', async () => {
     vi.stubEnv('DEV', false)
     vi.stubEnv('VITE_DATA_MODE', 'api')
@@ -282,9 +325,9 @@ describe('authenticated operational views', () => {
     )
 
     const diagnostics = await screen.findByRole('region', { name: 'Processing diagnostics' })
-    expect(
-      within(diagnostics).getByText('Underlying cause confidence').nextElementSibling,
-    ).toHaveTextContent('UNKNOWN')
+    expect(screen.getByText('Underlying cause confidence').nextElementSibling).toHaveTextContent(
+      'UNKNOWN',
+    )
     expect(
       within(diagnostics).getByText('Recorded receipt outcome').nextElementSibling,
     ).toHaveTextContent('unknown')
@@ -292,11 +335,14 @@ describe('authenticated operational views', () => {
       within(diagnostics).getByText('Receipt close attempted').nextElementSibling,
     ).toHaveTextContent('false')
     expect(
-      within(diagnostics).getAllByText('Fiscal receipt outcome')[1]!.nextElementSibling,
+      within(diagnostics).getAllByText('Fiscal receipt outcome')[0]!.nextElementSibling,
     ).toHaveTextContent('Recorded outcome: unknown; no confirmed receipt evidence')
-    expect(within(diagnostics).getByText('Recommended action:').closest('p')).toHaveTextContent(
+    expect(screen.getByText('Recommended action:').closest('p')).toHaveTextContent(
       request.failureDiagnostic.guidance,
     )
+    expect(
+      await screen.findByRole('heading', { name: 'FISCALIZATION REQUIRES RECONCILIATION' }),
+    ).toBeVisible()
 
     const attemptHistory = screen.getByText('Attempt history').closest('section')!
     expect(
@@ -415,13 +461,13 @@ describe('authenticated operational views', () => {
 
     const diagnostics = await screen.findByRole('region', { name: 'Processing diagnostics' })
     expect(
-      within(diagnostics).getAllByText(
+      screen.getAllByText(
         'ZFPLabServer may have processed the fiscal mutation; response outcome is uncertain (ZFPLabServer rejection 35).',
-      ),
-    ).toHaveLength(2)
-    expect(
-      within(diagnostics).getByText('Underlying cause confidence').nextElementSibling,
-    ).toHaveTextContent('UNKNOWN')
+      ).length,
+    ).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('Underlying cause confidence').nextElementSibling).toHaveTextContent(
+      'UNKNOWN',
+    )
     expect(within(diagnostics).getByText('Failed command').nextElementSibling).toHaveTextContent(
       'Not recorded',
     )
@@ -444,13 +490,14 @@ describe('authenticated operational views', () => {
       'TRANSMISSION_PENDING',
     )
     expect(
-      within(diagnostics).getAllByText('Fiscal receipt outcome')[1]!.nextElementSibling,
+      within(diagnostics).getAllByText('Fiscal receipt outcome')[0]!.nextElementSibling,
     ).toHaveTextContent(
       'No confirmed fiscal receipt evidence; device outcome is not established here',
     )
     expect(
       within(diagnostics).getByText('Zoho writeback state').nextElementSibling,
     ).toHaveTextContent('not_attempted')
+    expect(screen.getByRole('heading', { name: 'FISCALIZATION OUTCOME UNKNOWN' })).toBeVisible()
     expect(screen.queryByText('No persisted attempts.')).not.toBeInTheDocument()
     expect(screen.queryByText(/Command evidence event/)).not.toBeInTheDocument()
   }, 15_000)
@@ -541,13 +588,11 @@ describe('authenticated operational views', () => {
       </QueryClientProvider>,
     )
 
-    const diagnostics = await screen.findByRole('region', { name: 'Processing diagnostics' })
-    const preExecution = within(diagnostics).getByRole('region', {
+    await screen.findByRole('region', { name: 'Processing diagnostics' })
+    const preExecution = screen.getByRole('region', {
       name: 'Request diagnostic',
     })
-    expect(
-      within(preExecution).getByText('Fiscalization was blocked before device execution.'),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'FISCALIZATION BLOCKED' })).toBeInTheDocument()
     expect(
       within(preExecution).getByText('No physical attempt is recorded for this request.'),
     ).toBeInTheDocument()
@@ -566,6 +611,64 @@ describe('authenticated operational views', () => {
     expect(
       within(preExecution).queryByText(/VAT|HS code|device readiness/i),
     ).not.toBeInTheDocument()
+  })
+
+  it('places a pending zero-attempt explanation below the request title without showing failure', async () => {
+    const { mockInvoices, mockInvoiceDetails } = await import('./mock-api-fixtures')
+    const source = mockInvoiceDetails[mockInvoices[0]!.requestId]!
+    const request = {
+      ...source.request,
+      documentNumber: 'INV-PENDING-001',
+      fiscalizationStatus: 'Pending' as const,
+      attemptCount: 0,
+      attempts: [],
+      lastError: null,
+      failureDiagnostic: null,
+      confirmedReceiptEvidence: false,
+      evidence: null,
+      transmissionStatus: null,
+      writebackStatus: 'not_attempted' as const,
+    }
+    const { RequestStatusExplanation } = await import('./ApiOperationalPages')
+    render(
+      <>
+        <h2>{request.documentNumber}</h2>
+        <RequestStatusExplanation request={request} />
+      </>,
+    )
+    const title = screen.getByRole('heading', { name: 'INV-PENDING-001' })
+    const explanation = screen.getByText(
+      'Fiscalization is pending. No execution attempt or failure reason has been recorded.',
+    )
+    expect(
+      title.compareDocumentPosition(explanation) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'FISCALIZATION FAILED' })).toBeNull()
+  })
+
+  it('shows a failed request with no returned reason as a failure with an honest unavailable explanation', async () => {
+    const { mockInvoices, mockInvoiceDetails } = await import('./mock-api-fixtures')
+    const source = mockInvoiceDetails[mockInvoices[0]!.requestId]!
+    const request = {
+      ...source.request,
+      fiscalizationStatus: 'Failed' as const,
+      attemptCount: 0,
+      attempts: [],
+      lastError: null,
+      failureDiagnostic: null,
+      confirmedReceiptEvidence: false,
+      evidence: null,
+      transmissionStatus: null,
+      writebackStatus: 'not_attempted' as const,
+    }
+    const { RequestStatusExplanation } = await import('./ApiOperationalPages')
+    render(<RequestStatusExplanation request={request} />)
+    expect(screen.getByRole('heading', { name: 'FISCALIZATION FAILED' })).toBeVisible()
+    expect(
+      screen.getByText(
+        'Fiscalization failed, but the Middleware did not provide a failure reason.',
+      ),
+    ).toBeVisible()
   })
 
   it('opens a filtered credit-note deep link and keeps writeback independent of fiscalization', async () => {
@@ -658,9 +761,9 @@ describe('authenticated operational views', () => {
       `/api/dashboard/documents/credit-notes/${note.zohoDocumentId}`,
       expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
     )
-    expect(fetch).not.toHaveBeenCalledWith(
-      expect.stringMatching(/^\/api\/dashboard\/credit-note\?/),
-      expect.anything(),
+    expect(fetch).toHaveBeenCalledWith(
+      `/api/dashboard/credit-note?id=${note.requestId}`,
+      expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
     )
   }, 15_000)
 

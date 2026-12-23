@@ -53,6 +53,9 @@ import type {
 import { invoiceFiscalizationStatusSchema, creditNoteFiscalizationStateSchema } from './schemas'
 import { ApiOperationsHome, ApiWritebackOperations } from './ApiOperations'
 import { FailureDiagnostic } from './FailureDiagnostic'
+import { fiscalizationStatusPresentation } from './fiscalization-status-presentation'
+import { documentRoutePath } from './document-routes'
+import { parsePreExecutionDiagnostics } from './pre-execution-diagnostics'
 import { DocumentDetailView } from './DocumentDetailView'
 import { ZohoBooksLink } from './ZohoBooksLink'
 import { ManualReconciliation } from './ManualReconciliation'
@@ -74,11 +77,6 @@ import './api-operational-pages.css'
 type RecordKind = 'invoice' | 'credit_note'
 type SelectedRecord = { kind: RecordKind; id: string }
 const localMockApiEnabled = import.meta.env.DEV && import.meta.env.VITE_DATA_MODE === 'mock'
-
-function documentDetailRoute(kind: RecordKind, zohoDocumentId: string) {
-  const route = kind === 'invoice' ? '/invoices' : '/credit-notes'
-  return `${route}?${new URLSearchParams({ id: zohoDocumentId })}`
-}
 
 const rangeDuration: Record<GlobalDateRange, number> = {
   '24h': 24 * 60 * 60 * 1000,
@@ -261,6 +259,32 @@ function transmissionDisplayValue(row: {
   if (row.attemptCount === 0 && !row.confirmedReceiptEvidence)
     return 'No transmission attempt recorded'
   return row.transmissionStatus
+}
+
+function fiscalizationFailurePreview(row: DashboardInvoiceItem | DashboardCreditNoteItem) {
+  const failed =
+    row.fiscalizationStatus === 'Failed' ||
+    row.fiscalizationStatus === 'OutcomeUnknown' ||
+    row.fiscalizationStatus === 'FAILED' ||
+    row.fiscalizationStatus === 'RECONCILIATION_REQUIRED' ||
+    row.fiscalizationStatus === 'MANUAL_REVIEW_REQUIRED' ||
+    row.fiscalizationStatus === 'BLOCKED_CAPABILITY'
+  if (!failed) return null
+
+  const recordedMessage = row.lastError?.message
+  if (!recordedMessage) return 'Open document details for available failure evidence.'
+  const isPreExecutionBlocked = row.lastError?.code?.toLowerCase() === 'pre_execution_blocked'
+  if (isPreExecutionBlocked) {
+    const parsed = parsePreExecutionDiagnostics(recordedMessage)
+    const firstIssue = parsed.diagnostics[0]
+    if (firstIssue) {
+      const additionalCount = parsed.diagnostics.length - 1
+      return `${firstIssue.fieldPath}: ${firstIssue.message}${additionalCount > 0 ? ` · ${additionalCount} more recorded issue${additionalCount === 1 ? '' : 's'} in details` : ''}`
+    }
+    if (parsed.blockerCodes[0]) return `Recorded blocker: ${parsed.blockerCodes[0]}`
+    if (parsed.fallbackMessage) return parsed.fallbackMessage
+  }
+  return recordedMessage
 }
 
 function Panel({
@@ -512,10 +536,26 @@ export function ApiOverview({
                 {item.documentType === 'invoice' ? 'Invoice' : 'Credit note'}
               </span>
               <span className="api-recent-document">
-                <strong>{item.documentNumber ?? item.requestId}</strong>
+                {item.zohoDocumentId &&
+                documentRoutePath(item.documentType, item.zohoDocumentId) ? (
+                  <Link
+                    className="document-number"
+                    to={documentRoutePath(item.documentType, item.zohoDocumentId)!}
+                    aria-label={`Open ${item.documentType === 'invoice' ? 'invoice' : 'credit note'} details for ${item.documentNumber ?? item.zohoDocumentId}`}
+                  >
+                    {item.documentNumber ?? item.requestId}
+                  </Link>
+                ) : (
+                  <strong>{item.documentNumber ?? item.requestId}</strong>
+                )}
                 <small>{item.requestId}</small>
                 {item.lastError && (
-                  <small>Recorded error · detail omitted from this response.</small>
+                  <small className="api-fiscalization-failure-preview">
+                    {item.lastError.message ??
+                      (item.lastError.code
+                        ? `Recorded error code: ${item.lastError.code}`
+                        : 'Failure details are unavailable in this response. Open the document for available diagnostics.')}
+                  </small>
                 )}
               </span>
               <StatusBadge
@@ -1043,11 +1083,11 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
   return (
     <>
       <Heading
-        title="Fiscalization"
+        title="Fiscalization workspace"
         description={
           localMockApiEnabled
             ? 'Illustrative invoice and credit-note requests with sample evidence and processing history.'
-            : 'Invoice and credit-note requests, confirmation evidence, and persisted processing history.'
+            : 'Find invoice and credit-note requests, review failure reasons, and keep receipt, transmission, reconciliation, and writeback states distinct.'
         }
         action={<Freshness value={current.lastUpdatedAt} />}
       />
@@ -1331,12 +1371,18 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
                             key={row.requestId}
                             className="api-click-row"
                             onClick={() =>
-                              navigate(documentDetailRoute(row.documentType, row.zohoDocumentId))
+                              navigate(
+                                documentRoutePath(row.documentType, row.zohoDocumentId) ??
+                                  '/fiscalization',
+                              )
                             }
                             tabIndex={0}
                             onKeyDown={(event) =>
                               event.key === 'Enter' &&
-                              navigate(documentDetailRoute(row.documentType, row.zohoDocumentId))
+                              navigate(
+                                documentRoutePath(row.documentType, row.zohoDocumentId) ??
+                                  '/fiscalization',
+                              )
                             }
                           >
                             {visibleColumns.document && (
@@ -1344,7 +1390,10 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
                                 <div className="books-document-actions">
                                   <Link
                                     className="document-number"
-                                    to={`/${row.documentType === 'invoice' ? 'invoices' : 'credit-notes'}?${new URLSearchParams({ id: row.zohoDocumentId })}`}
+                                    to={
+                                      documentRoutePath(row.documentType, row.zohoDocumentId) ??
+                                      '/fiscalization'
+                                    }
                                     onClick={(event) => event.stopPropagation()}
                                     aria-label={`Open ${row.documentType === 'invoice' ? 'invoice' : 'credit note'} details for ${row.documentNumber ?? row.zohoDocumentId}`}
                                   >
@@ -1386,6 +1435,11 @@ export function ApiFiscalization({ range }: { range: GlobalDateRange }) {
                                     ? 'Receipt evidence persisted'
                                     : 'No confirmed receipt evidence'}
                                 </small>
+                                {fiscalizationFailurePreview(row) && (
+                                  <small className="api-fiscalization-failure-preview">
+                                    {fiscalizationFailurePreview(row)}
+                                  </small>
+                                )}
                               </td>
                             )}
                             {visibleColumns.transmission && (
@@ -1749,6 +1803,129 @@ function safeDiagnosticBundle(
   )
 }
 
+export function RequestStatusExplanation({
+  request,
+}: {
+  request: DashboardInvoiceDetail['request'] | DashboardCreditNoteDetail['request']
+}) {
+  const errorCode = request.lastError?.code ?? null
+  const receiptConfirmed = request.confirmedReceiptEvidence && request.evidence !== null
+  const diagnosticOutcomeUnknown =
+    request.failureDiagnostic?.fiscalOutcome === 'uncertain' ||
+    request.failureDiagnostic?.fiscalOutcome === 'unknown'
+  const presentation = fiscalizationStatusPresentation({
+    status:
+      diagnosticOutcomeUnknown &&
+      !['succeeded', 'completed', 'fiscalized', 'reconciliation_required'].includes(
+        request.fiscalizationStatus.toLowerCase(),
+      )
+        ? 'OutcomeUnknown'
+        : request.fiscalizationStatus,
+    attemptCount: request.attemptCount,
+    hasAttemptHistory: request.attempts.length > 0,
+    errorCode,
+    hasFailureEvidence: Boolean(
+      request.lastError?.message ||
+      request.failureDiagnostic?.observedFailure ||
+      request.failureDiagnostic?.summary ||
+      request.failureDiagnostic?.explanation ||
+      request.attempts.some((attempt) => {
+        const outcome = 'outcome' in attempt ? attempt.outcome : attempt.status
+        return outcome === 'failed' || outcome === 'outcome_unknown'
+      }),
+    ),
+    receiptConfirmed,
+    transmissionStatus: request.transmissionStatus,
+    reconciliationStatus: request.reconciliationStatus,
+    writebackStatus: request.writebackStatus,
+  })
+  const failed = presentation.classification === 'failed'
+  const blocked = presentation.classification === 'blocked'
+  const outcomeUnknown = presentation.classification === 'outcome_unknown'
+  const reconciliationRequired = presentation.classification === 'reconciliation_required'
+  const attemptFailureReasons =
+    failed || blocked || outcomeUnknown || reconciliationRequired
+      ? request.attempts.flatMap((attempt) => {
+          const attemptState = (
+            'outcome' in attempt ? attempt.outcome : attempt.status
+          )?.toLowerCase()
+          if (attemptState !== 'failed' && attemptState !== 'outcome_unknown') return []
+          const diagnostic = attempt.failureDiagnostic
+          const recordedMessage =
+            'errorMessage' in attempt ? attempt.errorMessage : attempt.errorDetails
+          const deviceReasons =
+            'deviceEvidence' in attempt
+              ? (attempt.deviceEvidence ?? []).flatMap((event) => {
+                  const nestedErrorMessage =
+                    typeof event.error === 'string' ? event.error : event.error?.message
+                  const eventMessage =
+                    event.errorMessage ?? event.errorDetails ?? diagnosticScalar(nestedErrorMessage)
+                  const hasFailure = Boolean(
+                    event.outcome === 'command_error' ||
+                    event.status?.toLowerCase() === 'failed' ||
+                    event.errorCategory ||
+                    event.errorCode ||
+                    eventMessage,
+                  )
+                  if (!hasFailure) return []
+                  const args = event.arguments
+                  const lineNumber = [
+                    event.productLineNumber,
+                    event.lineNumber,
+                    args?.lineNumber,
+                    args?.LineNumber,
+                  ]
+                    .map(diagnosticScalar)
+                    .find((value) => value !== undefined && value !== 'null (recorded)')
+                  const product = commandArgumentProductName(event)
+                  const resultCode = event.resultCode ?? event.errorCode
+                  const details = [
+                    `Attempt ${attempt.attemptNumber}`,
+                    diagnosticScalar(event.stage),
+                    lineNumber === undefined ? undefined : `line ${lineNumber}`,
+                    product === undefined ? undefined : `product ${product}`,
+                    resultCode === undefined
+                      ? undefined
+                      : `recorded device code ${diagnosticScalar(resultCode)}`,
+                    eventMessage,
+                  ].filter((value): value is string => Boolean(value))
+                  return [details.join(' · ')]
+                })
+              : []
+          return [
+            diagnostic ? `Attempt ${attempt.attemptNumber}: ${diagnostic.category}` : undefined,
+            diagnostic?.observedFailure,
+            diagnostic?.summary,
+            diagnostic?.explanation,
+            diagnostic?.guidance,
+            recordedMessage,
+            ...deviceReasons,
+          ].filter((value): value is string => Boolean(value))
+        })
+      : []
+  const failureReasons =
+    failed || blocked || outcomeUnknown || reconciliationRequired
+      ? [
+          request.failureDiagnostic?.observedFailure,
+          request.lastError?.message,
+          ...attemptFailureReasons,
+        ].filter((value): value is string => Boolean(value))
+      : []
+  const statusOnlyMessage = presentation.message
+
+  return (
+    <FailureDiagnostic
+      prominent
+      diagnostic={request.failureDiagnostic}
+      errorCode={errorCode}
+      recordedMessage={request.lastError?.message}
+      failureState={presentation.failureState}
+      failureReasons={failureReasons}
+      statusOnlyMessage={statusOnlyMessage}
+    />
+  )
+}
+
 function DeviceCommandEvidence({
   event,
   index,
@@ -1915,11 +2092,14 @@ export function RecordDrawer({
             <X size={17} />
           </button>
         </div>
+        {request && !query.isError && !query.isLoading && (
+          <RequestStatusExplanation request={request} />
+        )}
         <div className="drawer-scroll">
           {request && (
             <nav className="api-drawer-links" aria-label="Request references">
               <Link
-                to={`/${selected.kind === 'invoice' ? 'invoices' : 'credit-notes'}?id=${encodeURIComponent(request.zohoDocumentId)}`}
+                to={documentRoutePath(selected.kind, request.zohoDocumentId) ?? '/fiscalization'}
               >
                 {selected.kind === 'invoice' ? 'Invoice Details' : 'Credit Note Details'}
               </Link>
@@ -2180,11 +2360,6 @@ function ProcessingDiagnostics({
       >
         <Clipboard size={14} aria-hidden="true" /> Copy diagnostic evidence
       </button>
-      <FailureDiagnostic
-        diagnostic={request.failureDiagnostic}
-        errorCode={request.lastError?.code}
-        recordedMessage={request.lastError?.message}
-      />
       <DetailLine
         label="Affected document"
         value={request.documentNumber ?? request.zohoDocumentId}
@@ -3005,7 +3180,7 @@ function LegacyApiWriteback({ range }: { range: GlobalDateRange }) {
                     <td>
                       <Link
                         className="document-number"
-                        to={`/${recordKind === 'invoice' ? 'invoices' : 'credit-notes'}?${new URLSearchParams({ id: row.zohoDocumentId })}`}
+                        to={documentRoutePath(recordKind, row.zohoDocumentId) ?? '/fiscalization'}
                         onClick={(event) => event.stopPropagation()}
                         aria-label={`Open ${recordKind === 'invoice' ? 'invoice' : 'credit note'} details for ${row.documentNumber ?? row.zohoDocumentId}`}
                       >

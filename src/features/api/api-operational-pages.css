@@ -784,6 +784,55 @@ nav.api-metric-links a[aria-current='page'] {
   margin-block: var(--space-md);
   overflow-wrap: anywhere;
 }
+.failure-diagnostic-prominent {
+  display: block;
+  margin-block: 0 var(--space-md);
+  padding: var(--space-md);
+  border: 1px solid var(--red-border);
+}
+.failure-diagnostic-prominent__title {
+  margin: 0 0 var(--space-xs);
+  color: var(--red);
+  font-size: var(--text-xl);
+  font-weight: 800;
+  line-height: 1.2;
+}
+.api-error-evidence p.failure-diagnostic-prominent__reason {
+  margin: var(--space-xs) 0;
+  color: var(--red);
+  font-size: var(--text-md);
+  font-weight: 700;
+  white-space: pre-wrap;
+}
+.failure-diagnostic-prominent ul {
+  margin: var(--space-sm) 0 0;
+  padding-inline-start: var(--space-lg);
+  color: var(--text);
+}
+.failure-diagnostic-prominent li + li {
+  margin-top: var(--space-2xs);
+}
+.failure-diagnostic-plan-details {
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--red-border);
+}
+.failure-diagnostic-plan-details ul {
+  margin-top: var(--space-xs);
+}
+.failure-diagnostic-plan-details li > strong {
+  color: var(--red);
+  overflow-wrap: anywhere;
+}
+.failure-diagnostic-status-summary {
+  margin: 0 0 var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  border-inline-start: 3px solid var(--blue);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
 .failure-diagnostic > p {
   color: var(--text);
   font-size: var(--text-md);
@@ -1101,4 +1150,10 @@ nav.api-metric-links a[aria-current='page'] {
 
 .api-operational-logs dd {
   margin: 0;
+}
+
+.api-data-table .api-fiscalization-failure-preview {
+  color: var(--danger-strong, #b42318);
+  font-weight: 600;
+  max-width: 32rem;
 }

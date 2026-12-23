@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 import { ApiError, apiMode } from '@/lib/api/client'
 import { useFiscalizationQueueQuery } from './queries'
+import { documentRoutePath } from './document-routes'
 import './fiscalization-queue.css'
 
 function waitingLabel(value: number | null) {
@@ -187,17 +188,14 @@ export function FiscalizationQueue() {
                   <tbody>
                     {snapshot.items.map((item) => {
                       const kind = item.documentType === 'invoice' ? 'invoice' : 'credit_note'
-                      const documentPath =
-                        item.documentType === 'invoice' ? '/invoices' : '/credit-notes'
+                      const documentPath = documentRoutePath(item.documentType, item.zohoDocumentId)
                       return (
                         <tr key={`${kind}:${item.requestId}`}>
                           <th scope="row" className="queue-document">
                             <span className="badge neutral">
                               {item.documentType === 'invoice' ? 'Invoice' : 'Credit note'}
                             </span>
-                            <Link
-                              to={`${documentPath}?id=${encodeURIComponent(item.zohoDocumentId)}`}
-                            >
+                            <Link to={documentPath ?? '/fiscalization-queue'}>
                               {item.documentNumber ?? item.zohoDocumentId}
                             </Link>
                             <small className="mono" title={item.requestId}>

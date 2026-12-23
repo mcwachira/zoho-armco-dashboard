@@ -667,7 +667,7 @@ describe('operational collections', () => {
       timestamp: '2026-11-20T10:00:00.000Z',
       documentType: 'invoice',
       documentId: 'document-1',
-      requestId: null,
+      requestId: 'request-event-1',
       message: 'Writeback needs attention.',
       metadata: { retryCount: 2 },
     }
@@ -679,7 +679,14 @@ describe('operational collections', () => {
     const client = await showPage(fetcher, '/events', 'events')
     expect(await screen.findByText('Writeback needs attention.')).toBeInTheDocument()
     expect(screen.getByText('writeback_failed')).toBeInTheDocument()
-    expect(screen.getByText(/No request ID/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'document-1' })).toHaveAttribute(
+      'href',
+      '/invoices?id=document-1',
+    )
+    expect(screen.getByRole('link', { name: 'request-event-1' })).toHaveAttribute(
+      'href',
+      '/requests?id=request-event-1&kind=invoice',
+    )
     expect(
       fetcher.mock.calls.filter(([url]) => String(url).startsWith('/api/dashboard/events?')),
     ).toHaveLength(1)
@@ -699,6 +706,10 @@ describe('operational collections', () => {
     const client = await showPage(fetcher, '/manual-review', 'manual-review')
     expect(await screen.findByText(item.reason ?? 'No reason recorded.')).toBeInTheDocument()
     const user = userEvent.setup()
+    expect(screen.getByRole('link', { name: item.requestId })).toHaveAttribute(
+      'href',
+      `/requests?kind=invoice&id=${encodeURIComponent(item.requestId)}`,
+    )
     await user.selectOptions(screen.getByLabelText('Review status'), 'open')
     await waitFor(() =>
       expect(fetcher.mock.calls.some(([url]) => String(url).includes('status=open'))).toBe(true),

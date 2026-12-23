@@ -250,6 +250,11 @@ describe('Overview date requests and existing response presentation', () => {
   it('shows recent validated data from one history even if aggregate and other history are unavailable', async () => {
     const invoice = {
       ...mockInvoices[0],
+      fiscalizationStatus: 'Failed' as const,
+      lastError: {
+        code: 'device_rejection_40',
+        message: 'ZFPLabServer command failed with result code 40.',
+      },
       createdAt: '2026-11-18T09:00:00Z',
       updatedAt: '2026-11-18T10:00:00Z',
     }
@@ -270,6 +275,12 @@ describe('Overview date requests and existing response presentation', () => {
     )
     expect(await screen.findByText('Aggregate database unavailable')).toBeVisible()
     expect(await screen.findByText(invoice.documentNumber!)).toBeVisible()
+    expect(
+      await screen.findByText('ZFPLabServer command failed with result code 40.'),
+    ).toBeVisible()
+    expect(
+      screen.queryByText('Recorded error · detail omitted from this response.'),
+    ).not.toBeInTheDocument()
     expect(
       await screen.findByText('Credit-note history unavailable', {}, { timeout: 5000 }),
     ).toBeVisible()

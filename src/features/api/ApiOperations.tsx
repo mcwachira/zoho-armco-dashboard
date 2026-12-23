@@ -16,6 +16,7 @@ import {
 } from './operation-contracts'
 import { ApiOperationalLogs } from './ApiOperationalLogs'
 import { ApiReceiptReconciliation } from './ApiDocuments'
+import { documentRoutePath } from './document-routes'
 import { ZohoBooksLink } from './ZohoBooksLink'
 import './api-operational-pages.css'
 
@@ -240,7 +241,12 @@ function ManualReviewCard({
         <div>
           <strong>{item.reason ?? 'No reason recorded.'}</strong>
           <small>
-            Request <code>{item.requestId}</code>
+            Request{' '}
+            <Link
+              to={`/requests?kind=${item.documentType}&id=${encodeURIComponent(item.requestId)}`}
+            >
+              <code>{item.requestId}</code>
+            </Link>
           </small>
         </div>
         <strong className="badge neutral">{item.status}</strong>
@@ -295,7 +301,12 @@ function ManualReviewCaseDetail({
               <div>
                 <strong>{reviewCase.reason ?? 'No reason recorded.'}</strong>
                 <small>
-                  Request <code>{reviewCase.requestId}</code>
+                  Request{' '}
+                  <Link
+                    to={`/requests?kind=${reviewCase.documentType}&id=${encodeURIComponent(reviewCase.requestId)}`}
+                  >
+                    <code>{reviewCase.requestId}</code>
+                  </Link>
                 </small>
               </div>
               <strong className="badge neutral">{reviewCase.status}</strong>
@@ -482,8 +493,36 @@ function ApiGenericOperationCollection({
                     <span>{event.message}</span>
                     <small className="api-event-identifiers">
                       <span>{event.documentType ?? 'Unknown document type'}</span>
-                      <span>{event.documentId ?? 'No document ID'}</span>
-                      <span>{event.requestId ?? 'No request ID'}</span>
+                      <span>
+                        {event.documentType && event.documentId ? (
+                          <Link
+                            to={
+                              documentRoutePath(event.documentType, event.documentId) ?? '/events'
+                            }
+                          >
+                            {event.documentId}
+                          </Link>
+                        ) : (
+                          (event.documentId ?? 'No document ID')
+                        )}
+                      </span>
+                      <span>
+                        {event.requestId ? (
+                          <Link
+                            to={`/requests?${toQueryString({
+                              id: event.requestId,
+                              ...(event.documentType === 'credit_note' ||
+                              event.documentType === 'invoice'
+                                ? { kind: event.documentType }
+                                : {}),
+                            }).slice(1)}`}
+                          >
+                            {event.requestId}
+                          </Link>
+                        ) : (
+                          'No request ID'
+                        )}
+                      </span>
                     </small>
                   </article>
                 ),
@@ -527,7 +566,7 @@ function ApiGenericOperationCollection({
                         </thead>
                         <tbody>
                           {data.items.map((operation) => {
-                            const documentPath = writebackDocumentPath(
+                            const documentPath = documentRoutePath(
                               operation.documentType,
                               operation.documentId,
                             )
@@ -633,16 +672,6 @@ function ApiGenericOperationCollection({
       </section>
     </>
   )
-}
-
-function writebackDocumentPath(documentType: string, documentId: string) {
-  const normalized = documentType
-    .trim()
-    .toLowerCase()
-    .replace(/[\s-]+/g, '_')
-  const segment =
-    normalized === 'invoice' ? 'invoices' : normalized === 'credit_note' ? 'credit-notes' : null
-  return segment ? `/${segment}?id=${encodeURIComponent(documentId)}` : null
 }
 
 function writebackFieldCount(value: number | null | undefined) {
@@ -790,7 +819,7 @@ export function ApiWritebackOperations() {
                 </thead>
                 <tbody>
                   {data.items.map((row) => {
-                    const documentPath = writebackDocumentPath(row.documentType, row.documentId)
+                    const documentPath = documentRoutePath(row.documentType, row.documentId)
                     const isCreditNote =
                       row.documentType
                         .trim()

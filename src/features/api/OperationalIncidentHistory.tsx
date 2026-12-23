@@ -5,6 +5,7 @@ import { ApiError, apiMode, getJson } from '@/lib/api/client'
 import { apiQueryKeys } from './queryKeys'
 import { operationalIncidentsPage, type OperationalIncident } from './notification-contracts'
 import { documentLogsPath } from './log-navigation'
+import { documentRoutePath } from './document-routes'
 import { ZohoBooksLink } from './ZohoBooksLink'
 import './operational-incidents.css'
 
@@ -254,6 +255,14 @@ function IncidentDetails({
         </dl>
       </div>
       <div className="incident-actions">
+        {documentType && document?.zohoDocumentId && (
+          <Link
+            onClick={onNavigate}
+            to={documentRoutePath(documentType, document.zohoDocumentId) ?? '/monitoring'}
+          >
+            Open {documentType === 'invoice' ? 'invoice' : 'credit note'} details
+          </Link>
+        )}
         {documentType && requestId && (
           <Link
             onClick={onNavigate}

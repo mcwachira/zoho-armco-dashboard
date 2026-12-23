@@ -915,8 +915,8 @@ describe('Phase 2B request and attempt projections', () => {
   )
 
   it('separates confirmed fiscal issuance and failed writeback', async () => {
-    const current = await showDetail(fixtures.confirmedFiscalizationFailedWriteback)
-    const diagnostic = within(current).getByRole('region', { name: 'Request diagnostic' })
+    await showDetail(fixtures.confirmedFiscalizationFailedWriteback)
+    const diagnostic = screen.getAllByRole('region', { name: 'Request diagnostic' })[0]!
     expect(
       within(diagnostic).getByText('Fiscal receipt outcome').nextElementSibling,
     ).toHaveTextContent('Confirmed')
@@ -928,10 +928,10 @@ describe('Phase 2B request and attempt projections', () => {
 
   it('keeps uncertainty and reconciliation separate from the recorded rejection', async () => {
     const current = await showDetail(fixtures.uncertainFiscalOutcome)
-    const diagnostic = within(current).getByRole('region', { name: 'Request diagnostic' })
+    const diagnostic = screen.getAllByRole('region', { name: 'Request diagnostic' })[0]!
     expect(diagnostic).toHaveTextContent('Uncertain')
     expect(diagnostic).toHaveTextContent('PENDING')
-    expect(current).toHaveTextContent(
+    expect(diagnostic).toHaveTextContent(
       'A persisted operation failure is observed; its underlying cause is not established.',
     )
     expect(current).not.toHaveTextContent('Synthetic command response.')
@@ -939,6 +939,9 @@ describe('Phase 2B request and attempt projections', () => {
 
   it('keeps distinct historical diagnostics in wire order with the original errors', async () => {
     await showDetail(fixtures.multipleIndependentHistoricalFailures)
+    const prominent = screen.getByRole('alert')
+    expect(prominent).toHaveTextContent('Attempt 1: item_registration')
+    expect(prominent).toHaveTextContent('Attempt 2: receipt_opening')
     const history = screen.getAllByRole('region', { name: /Attempt \d+ diagnostic/ })
     expect(history).toHaveLength(2)
     expect(history[0]).toHaveTextContent('Item registration')
@@ -948,8 +951,37 @@ describe('Phase 2B request and attempt projections', () => {
         'A persisted operation failure is observed; its underlying cause is not established.',
       ).length,
     ).toBeGreaterThanOrEqual(2)
-    expect(screen.getAllByText('Synthetic recorded failure.')).toHaveLength(2)
+    expect(screen.getAllByText('Synthetic recorded failure.')).toHaveLength(3)
     expect(screen.queryByText('Synthetic command response.')).not.toBeInTheDocument()
+  })
+
+  it('highlights validated failed command line and product evidence in the request summary', async () => {
+    const detail = structuredClone(fixtures.deviceResult40UnknownCause) as unknown as {
+      request: {
+        requestId: string
+        documentType: 'credit_note'
+        attempts: Array<{ deviceEvidence?: unknown[] }>
+      }
+    }
+    detail.request.attempts[0]!.deviceEvidence = [
+      {
+        command: 'SellPLUfromExtDB',
+        outcome: 'command_error',
+        status: 'command_error',
+        stage: 'CREDIT_NOTE_LINE',
+        productLineNumber: 2,
+        resultCode: 40,
+        errorMessage: 'ZFPLabServer command failed with result code 40.',
+        arguments: { NamePLU: 'TRANSPORT CHARGES', LineNumber: 2 },
+      },
+    ]
+
+    await showDetail(detail)
+    const prominent = screen.getByRole('alert')
+    expect(prominent).toHaveTextContent('line 2')
+    expect(prominent).toHaveTextContent('product TRANSPORT CHARGES')
+    expect(prominent).toHaveTextContent('recorded device code 40')
+    expect(prominent).toHaveTextContent('ZFPLabServer command failed with result code 40.')
   })
 
   it('isolates malformed and null projections without losing request or attempt details', async () => {
@@ -958,11 +990,14 @@ describe('Phase 2B request and attempt projections', () => {
       request: { ...request, failureDiagnostic: { evidence: { nested: { field: 'private' } } } },
     }
     const current = await showDetail(detail)
-    expect(current).toHaveTextContent('Request diagnostic unavailable.')
+    const diagnostic = screen.getAllByRole('region', { name: 'Request diagnostic' })[0]!
+    expect(diagnostic).toHaveTextContent('FISCALIZATION FAILED')
+    expect(diagnostic).toHaveTextContent(
+      'Fiscalization failed, but the Middleware did not provide a failure reason.',
+    )
     expect(screen.getByText('Attempt 1 diagnostic unavailable.')).toBeInTheDocument()
     expect(current).toHaveTextContent('Technical error detail')
     expect(current).not.toHaveTextContent('Synthetic recorded device response.')
-    expect(screen.queryByText('Synthetic G03 rejection.')).not.toBeInTheDocument()
     expect(screen.queryByText(/private/)).toBeNull()
   })
 })
