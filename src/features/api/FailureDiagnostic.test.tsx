@@ -15,6 +15,61 @@ function safeDiagnostic(detail: unknown) {
 }
 
 describe('safe Middleware failure diagnostics', () => {
+  it('renders structured PRE_EXECUTION_BLOCKED plan reasons when the exact framing matches', () => {
+    const message =
+      'Fiscalization was blocked before device contact. Blockers: execution_plan_unavailable. Plan diagnostics: invoice.lines[0].vatClass: Zoho line tax metadata is unsupported or does not establish a device-supported Kenyan VAT treatment.; invoice.customerHsCode: Customer requires a KRA HS code for its VAT treatment.. No device attempt was created.'
+    render(
+      <FailureDiagnostic
+        errorCode="PRE_EXECUTION_BLOCKED"
+        recordedMessage={message}
+        failureReasons={[message]}
+        prominent
+      />,
+    )
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('FISCALIZATION BLOCKED')
+    expect(alert).toHaveTextContent('Recorded blocker: execution_plan_unavailable')
+    expect(alert).toHaveTextContent(
+      'invoice.lines[0].vatClass: Zoho line tax metadata is unsupported or does not establish a device-supported Kenyan VAT treatment.',
+    )
+    expect(alert).toHaveTextContent(
+      'invoice.customerHsCode: Customer requires a KRA HS code for its VAT treatment.',
+    )
+    expect(alert).toHaveTextContent('No physical attempt is recorded for this request.')
+    expect(alert).not.toHaveTextContent(message)
+  })
+
+  it('deduplicates the parsed blocker and aggregate diagnostic prose', () => {
+    const message =
+      'Fiscalization was blocked before device contact. Blockers: execution_plan_unavailable. Plan diagnostics: invoice.customerHsCode: Customer requires a KRA HS code for its VAT treatment.. No device attempt was created.'
+    const diagnostic = {
+      ...safeDiagnostic(fixtures.explicitSyntheticPinEvidence)!,
+      summary: 'execution_plan_unavailable',
+      observedFailure: 'execution_plan_unavailable',
+      explanation: 'The execution plan was unavailable.',
+    }
+    render(
+      <FailureDiagnostic
+        diagnostic={diagnostic}
+        errorCode="PRE_EXECUTION_BLOCKED"
+        recordedMessage={message}
+        failureReasons={[message, 'execution_plan_unavailable']}
+        prominent
+      />,
+    )
+    const alert = screen.getByRole('alert')
+    expect(alert.textContent?.match(/execution_plan_unavailable/g)).toHaveLength(1)
+    expect(alert).not.toHaveTextContent('The execution plan was unavailable.')
+  })
+
+  it('preserves an approved bounded pre-execution message whole when parsing is ambiguous', () => {
+    const message = 'Approved blocker detail with an unfamiliar delimiter and additional context.'
+    render(
+      <FailureDiagnostic errorCode="PRE_EXECUTION_BLOCKED" recordedMessage={message} prominent />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
+  })
+
   it('preserves the structured unknown-cause outcome and numeric device result', async () => {
     const diagnostic = safeDiagnostic(fixtures.invoiceRequestDiagnostic)
     render(<FailureDiagnostic diagnostic={diagnostic} />)
@@ -23,7 +78,9 @@ describe('safe Middleware failure diagnostics', () => {
     expect(screen.getByText('Recommended action:').closest('p')).toHaveTextContent(
       diagnostic!.guidance,
     )
-    expect(screen.getByText('Category').nextElementSibling).toHaveTextContent('Device rejection')
+    expect(screen.getByText('Failure classification').nextElementSibling).toHaveTextContent(
+      'Device rejection',
+    )
     expect(screen.getByText('Underlying cause confidence').nextElementSibling).toHaveTextContent(
       'UNKNOWN',
     )
@@ -92,7 +149,7 @@ describe('safe Middleware failure diagnostics', () => {
     const fixture = fixtures[key]
     const diagnostic = safeDiagnostic(fixture)
     render(<FailureDiagnostic diagnostic={diagnostic} />)
-    expect(screen.getByText('Category').nextElementSibling).toHaveTextContent(label)
+    expect(screen.getByText('Failure classification').nextElementSibling).toHaveTextContent(label)
     expect(screen.getByText(fixture.request.failureDiagnostic!.summary!)).toBeVisible()
   })
 
@@ -107,12 +164,12 @@ describe('safe Middleware failure diagnostics', () => {
       <FailureDiagnostic diagnostic={undefined} errorCode="pre_execution_blocked" />,
     )
     expect(screen.getByRole('region', { name: 'Request diagnostic' })).toBeVisible()
-    expect(screen.getByText('Fiscalization was blocked before device execution.')).toBeVisible()
-    expect(screen.getByText('No physical attempt is recorded for this request.')).toBeVisible()
-    expect(screen.getByText('Receipt issuance is not confirmed by this diagnostic.')).toBeVisible()
-    expect(
-      screen.getByText('The detailed pre-execution blocker reason is unavailable here.'),
-    ).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('FISCALIZATION BLOCKED')
+    expect(screen.getByRole('alert')).toHaveTextContent('No physical attempt is recorded')
+    expect(screen.getByRole('alert')).toHaveTextContent('Receipt issuance is not confirmed')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The detailed pre-execution blocker reason is unavailable here.',
+    )
     expect(screen.getByText('Recorded error code').nextElementSibling).toHaveTextContent(
       'PRE_EXECUTION_BLOCKED',
     )
@@ -136,16 +193,120 @@ describe('safe Middleware failure diagnostics', () => {
         recordedMessage="Synthetic bounded Middleware plan diagnostic text."
       />,
     )
-    expect(
-      screen.getByText(
-        (_text, element) =>
-          element?.tagName === 'P' &&
-          element.textContent?.includes('Synthetic bounded Middleware plan diagnostic text.') ===
-            true,
-      ),
-    ).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Synthetic bounded Middleware plan diagnostic text.',
+    )
     expect(
       screen.queryByText('The detailed pre-execution blocker reason is unavailable here.'),
     ).not.toBeInTheDocument()
+  })
+
+  it('renders an opt-in prominent failure summary above technical details', async () => {
+    const diagnostic = safeDiagnostic(fixtures.invoiceRequestDiagnostic)
+    render(<FailureDiagnostic diagnostic={diagnostic} prominent failureState="failed" />)
+
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('FISCALIZATION FAILED')
+    expect(alert).toHaveTextContent(diagnostic!.observedFailure!)
+    expect(alert).toHaveTextContent(diagnostic!.summary)
+    expect(alert).toHaveTextContent(diagnostic!.explanation)
+    expect(screen.getByText('Recommended action:').closest('p')).toHaveTextContent(
+      diagnostic!.guidance,
+    )
+    expect(alert).toHaveTextContent('Device result code: 40')
+    expect(screen.getAllByText(diagnostic!.summary)).toHaveLength(1)
+    expect(screen.getAllByText(diagnostic!.guidance)).toHaveLength(1)
+    expect(screen.getByText('Technical evidence')).toBeInTheDocument()
+    expect(
+      alert.compareDocumentPosition(screen.getByText('Technical evidence')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('prominently distinguishes a confirmed receipt with a failed writeback', () => {
+    const diagnostic = {
+      ...safeDiagnostic(fixtures.invoiceRequestDiagnostic)!,
+      category: 'writeback' as const,
+      fiscalOutcome: 'confirmed' as const,
+      writebackState: 'failed' as const,
+      observedFailure: 'The Zoho Books update failed after receipt confirmation.',
+    }
+    render(<FailureDiagnostic diagnostic={diagnostic} prominent />)
+    expect(screen.getByRole('alert')).toHaveTextContent('WRITEBACK FAILED — RECEIPT CONFIRMED')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Use the existing writeback recovery procedure; do not repeat physical fiscalization.',
+    )
+  })
+
+  it('shows multiple approved validation reasons in the prominent summary', () => {
+    const diagnostic = safeDiagnostic(fixtures.explicitSyntheticPinEvidence)
+    render(
+      <FailureDiagnostic
+        diagnostic={diagnostic}
+        prominent
+        failureState="blocked"
+        failureReasons={[
+          'Line 2: the recorded VAT treatment is unsupported.',
+          'Customer HS-code evidence is missing.',
+        ]}
+      />,
+    )
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent('FISCALIZATION BLOCKED')
+    expect(alert).toHaveTextContent('Line 2: the recorded VAT treatment is unsupported.')
+    expect(alert).toHaveTextContent('Customer HS-code evidence is missing.')
+    expect(alert).toHaveTextContent(diagnostic!.summary)
+  })
+
+  it('shows a failure-reason unavailable message when status says failed without details', () => {
+    render(<FailureDiagnostic prominent failureState="failed" />)
+    expect(screen.getByRole('alert')).toHaveTextContent('FISCALIZATION FAILED')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Fiscalization failed, but the Middleware did not provide a failure reason.',
+    )
+  })
+
+  it('shows reconciliation state and recorded error without calling it a confirmed failure', () => {
+    render(
+      <FailureDiagnostic
+        prominent
+        failureState="reconciliation"
+        statusOnlyMessage="Receipt outcome remains uncertain."
+        failureReasons={['device_rejection_40: ZFPLabServer command failed with result code 40.']}
+      />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('FISCALIZATION REQUIRES RECONCILIATION')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'device_rejection_40: ZFPLabServer command failed with result code 40.',
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('Receipt outcome remains uncertain.')
+    expect(screen.getByRole('alert')).not.toHaveTextContent('FISCALIZATION FAILED')
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/retry|resubmit/i)
+  })
+
+  it('shows pending explanation without a failure heading', () => {
+    render(
+      <FailureDiagnostic
+        prominent
+        statusOnlyMessage="Fiscalization is pending. No execution attempt or failure reason has been recorded."
+      />,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Fiscalization is pending. No execution attempt or failure reason has been recorded.',
+    )
+    expect(screen.queryByText('FISCALIZATION FAILED')).not.toBeInTheDocument()
+  })
+
+  it('redacts unsafe text supplied for a prominent or neutral evidence summary', () => {
+    render(
+      <FailureDiagnostic
+        statusOnlyMessage="Reconciliation required."
+        failureReasons={['Bearer synthetic-secret-token', 'device_rejection_40']}
+      />,
+    )
+    expect(screen.getByRole('status')).toHaveTextContent('Reconciliation required.')
+    expect(screen.getByRole('status')).toHaveTextContent('device_rejection_40')
+    expect(screen.getByRole('status')).not.toHaveTextContent('synthetic-secret-token')
+    expect(screen.getByRole('status')).not.toHaveTextContent('[redacted]')
   })
 })
